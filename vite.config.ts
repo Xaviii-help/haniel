@@ -1,0 +1,25 @@
+/// <reference types="vitest/config" />
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+const API = 'http://127.0.0.1:8000'
+
+export default defineConfig({
+  plugins: [react()],
+  server: {
+    host: '127.0.0.1',
+    port: 5199,
+    strictPort: true,
+    proxy: {
+      // Must come before '/v1' so the WebSocket feed is proxied as a socket.
+      '/v1/agents/events': { target: 'ws://127.0.0.1:8000', ws: true },
+      '/v1': API,
+      '/api': API,
+      '/health': API,
+    },
+  },
+  test: {
+    environment: 'jsdom',
+    setupFiles: './src/test/setup.ts',
+  },
+})
