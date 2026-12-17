@@ -90,6 +90,8 @@ export class SphereScene {
   private rot = 0
   private ringRot = 0
   private tilt = 0.38
+  private audio = 0
+  private audioTarget = 0
   private orbiters: Orbiter[] = []
   private nodes: NetNode[] = []
   private packets: Packet[] = []
@@ -127,6 +129,8 @@ export class SphereScene {
     this.coreFlash = Math.max(this.coreFlash, strength)
   }
   flare(): void { this.flareAmt = 1 }
+  /** Live loudness of HANIEL's voice or the microphone, 0..1: the core swells with it. */
+  setAudioLevel(level: number): void { this.audioTarget = level }
   /** Start dark and brighten over the boot sequence (0 = dark, 1 = full). */
   setBootLevel(level: number): void { this.bootLevel = level }
 
@@ -226,6 +230,7 @@ export class SphereScene {
     this.respondGlow = approach(this.respondGlow, this.state === 'responding' ? 1 : 0, dt, 2)
     this.flareAmt = Math.max(0, this.flareAmt - dt * 0.6)
     this.coreFlash = Math.max(0, this.coreFlash - dt * 1.4)
+    this.audio = approach(this.audio, this.reduceMotion ? 0 : this.audioTarget, dt, 14)
     const energy = this.energy * (0.15 + 0.85 * this.bootLevel)
     const flare = this.flareAmt
 
@@ -395,9 +400,9 @@ export class SphereScene {
   private drawCore(now: number, cx: number, cy: number, R: number, energy: number) {
     const { ctx } = this
     const breathe = Math.sin(now / 420) * 0.02 * (1 + energy)
-    const coreR = R * (0.42 + energy * 0.22 + breathe + this.concentration * 0.08 + this.coreFlash * 0.12) * (0.4 + 0.6 * this.bootLevel)
+    const coreR = R * (0.42 + energy * 0.22 + breathe + this.concentration * 0.08 + this.coreFlash * 0.12 + this.audio * 0.22) * (0.4 + 0.6 * this.bootLevel)
     const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, coreR)
-    core.addColorStop(0, `rgba(255, 252, 235, ${Math.min(1, 0.75 + energy * 0.25 + this.coreFlash * 0.3) * this.bootLevel})`)
+    core.addColorStop(0, `rgba(255, 252, 235, ${Math.min(1, 0.75 + energy * 0.25 + this.coreFlash * 0.3 + this.audio * 0.3) * this.bootLevel})`)
     core.addColorStop(0.18, amber(46, 70 + this.coreFlash * 15, 0.75 * this.bootLevel))
     core.addColorStop(0.5, amber(36, 52, (0.28 + energy * 0.15) * this.bootLevel))
     core.addColorStop(1, 'rgba(0,0,0,0)')

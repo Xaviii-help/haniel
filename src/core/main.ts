@@ -13,6 +13,8 @@ import { sendChat, streamResearch } from '../lib/api'
 import { connectEvents } from '../lib/events'
 import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
+import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
+import { duckMusic } from './sound'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = $<HTMLCanvasElement>('c')
@@ -318,9 +320,12 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.key === '/') { e.preventDefault(); chatText.focus(); return }
+  if (e.key === 't' || e.key === 'T') { e.preventDefault(); toggleListening(); return }
   const keyModes: Record<string, Mode> = { '1': 'idle', '2': 'thinking', '3': 'skill', '4': 'answer' }
   if (keyModes[e.key]) { play('click', 0.6); setMode(keyModes[e.key]); return }
   if (e.key === 'Escape') {
+    speaker.stop()
+    if (recorder.recording) { recorder.cancel(); endListening() }
     if (radial.isOpen) { radial.close(); setMode('idle') }
     holo.hidden = true
     volPanel.hidden = true
@@ -430,6 +435,8 @@ function onActivity(a: Activity) {
     case 'answer':
       clearInterval(elapsedTimer)
       respond(chatEl.classList.contains('collapsed') ? a.text.slice(0, 160) + (a.text.length > 160 ? '…' : '') : null)
+      if (voicePrefs.on || replyByVoice) speaker.speak(a.text, voicePrefs.voice)
+      replyByVoice = false
       break
     case 'error':
       clearInterval(elapsedTimer)
@@ -449,6 +456,8 @@ renderTranscript(chat.log, 0)
 
 function updateChatControls() {
   const ready = !!sys.model
+  // looked up here: this runs before the voice section below has set up its constants
+  ;(document.getElementById('chat-mic') as HTMLButtonElement).disabled = !ready || chat.busy
   chatSend.disabled = !ready || chat.busy || !chatText.value.trim()
   chatClear.disabled = chat.busy || chat.log.length === 0
   chatText.placeholder = !ready
@@ -469,8 +478,10 @@ function autosize() {
   chatText.style.height = `${chatText.scrollHeight}px`
 }
 
-function submit() {
+function submit(byVoice = false) {
+  speaker.stop()
   if (!chat.send(chatText.value, sys.model, deepResearch)) return
+  replyByVoice = byVoice
   play('click', 0.6)
   chatText.value = ''
   autosize()
@@ -496,3 +507,111 @@ function toggleCollapse() {
 }
 chatCollapse.addEventListener('click', () => { play('click', 0.4); toggleCollapse() })
 updateChatControls()
+
+// ── voice: talk to HANIEL (Whisper) and hear it answer (Kokoro), both on this PC ──
+const VOICE_KEY = 'haniel-voice-v1'
+const VOICES = ['bf_emma', 'bf_isabella', 'af_heart', 'af_bella', 'bm_george']
+const voicePrefs: { on: boolean; voice: string } = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(VOICE_KEY) ?? '{}')
+    return { on: v.on === true, voice: VOICES.includes(v.voice) ? v.voice : 'bf_emma' }
+  } catch {
+    return { on: false, voice: 'bf_emma' }
+  }
+})()
+const saveVoicePrefs = () => { try { localStorage.setItem(VOICE_KEY, JSON.stringify(voicePrefs)) } catch { /* not remembered */ } }
+let replyByVoice = false
+
+const chatVoice = $<HTMLButtonElement>('chat-voice')
+const chatMic = $<HTMLButtonElement>('chat-mic')
+const voiceSelect = $<HTMLSelectElement>('voice-select')
+
+const speaker = new Speaker({ synth: httpSynth, play: webAudioPlay }, {
+  onStart: () => {
+    clearTimeout(answerTimer)
+    setModeButton('answer')
+    setCore('speaking', 'Speaking')
+    duckMusic(true)
+  },
+  onEnd: () => {
+    duckMusic(false)
+    if (coreState === 'speaking') { setModeButton('idle'); setCore('idle', 'Standing by') }
+  },
+  onError: (m) => notify('Warning', `Voice unavailable: ${m}`, 4000),
+})
+const recorder = new Recorder()
+
+function renderVoiceToggle() {
+  chatVoice.setAttribute('aria-pressed', String(voicePrefs.on))
+  chatVoice.textContent = voicePrefs.on ? '🔊 Voice' : '🔈 Voice'
+}
+renderVoiceToggle()
+voiceSelect.value = voicePrefs.voice
+
+chatVoice.addEventListener('click', () => {
+  play('click', 0.5)
+  voicePrefs.on = !voicePrefs.on
+  if (!voicePrefs.on) speaker.stop()
+  saveVoicePrefs()
+  renderVoiceToggle()
+  notify('Notice', voicePrefs.on ? 'Voice output enabled. HANIEL will speak its answers.' : 'Voice output disabled.', 2400)
+})
+voiceSelect.addEventListener('change', () => {
+  voicePrefs.voice = voiceSelect.value
+  saveVoicePrefs()
+})
+$('voice-test').addEventListener('click', () => {
+  speaker.speak('Notice. Analysis complete, Master. This is the voice I will use.', voicePrefs.voice)
+})
+
+function endListening() {
+  chatMic.setAttribute('aria-pressed', 'false')
+  if (coreState === 'listening') { setModeButton('idle'); setCore('idle', 'Standing by') }
+}
+
+async function finishListening() {
+  const blob = await recorder.stop()
+  endListening()
+  if (!blob || blob.size < 1000) return
+  setModeButton('thinking')
+  setCore('thinking', 'Transcribing speech')
+  let text = ''
+  try {
+    text = await transcribe(blob)
+  } catch (err) {
+    notify('Warning', `Could not transcribe: ${err instanceof Error ? err.message : 'unknown error'}`, 4200)
+  }
+  if (!text) {
+    if (coreState === 'thinking' && !chat.busy) { setModeButton('idle'); setCore('idle', 'Standing by') }
+    notify('Notice', 'I did not catch that, Master.', 2600)
+    return
+  }
+  chatText.value = text
+  autosize()
+  updateChatControls()
+  submit(true)
+}
+
+async function toggleListening() {
+  if (recorder.recording) return finishListening()
+  if (chat.busy || !sys.model) return
+  speaker.stop()
+  try {
+    await recorder.start(() => { finishListening() })
+  } catch {
+    notify('Warning', 'Microphone unavailable. Allow microphone access for this page and try again.', 5000)
+    return
+  }
+  play('click', 0.5)
+  chatMic.setAttribute('aria-pressed', 'true')
+  clearTimeout(answerTimer)
+  setModeButton('idle')
+  setCore('listening', 'Listening')
+}
+chatMic.addEventListener('click', () => { toggleListening() })
+
+// the core swells with whichever voice is sounding
+;(function meter() {
+  scene.setAudioLevel(recorder.recording ? recorder.level : voiceLevel())
+  requestAnimationFrame(meter)
+})()

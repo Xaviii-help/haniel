@@ -13,6 +13,16 @@ describe('states', () => {
     expect(STATE_PARAMS.processing.concentration).toBeGreaterThan(STATE_PARAMS.thinking.concentration)
   })
 
+  test('listening is calm and attentive; speaking sits between idle and thinking', () => {
+    const e = (s: CoreState) => STATE_PARAMS[s].energy
+    expect(e('listening')).toBeGreaterThan(e('idle'))
+    expect(e('listening')).toBeLessThan(e('thinking'))
+    expect(e('speaking')).toBeGreaterThan(e('idle'))
+    expect(e('speaking')).toBeLessThan(e('thinking'))
+    expect(STATE_PARAMS.listening.label).toBe('LISTENING')
+    expect(STATE_PARAMS.speaking.label).toBe('SPEAKING')
+  })
+
   test('approach eases toward the target without overshooting', () => {
     const v = approach(0, 1, 0.1, 2.5)
     expect(v).toBeGreaterThan(0)

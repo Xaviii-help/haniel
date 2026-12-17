@@ -30,6 +30,17 @@
         <label>MASTER <input type="range" min="0" max="100" step="1" data-vol="master" /> <output></output></label>
         <label>MUSIC <input type="range" min="0" max="100" step="1" data-vol="music" /> <output></output></label>
         <label>EFFECTS <input type="range" min="0" max="100" step="1" data-vol="effects" /> <output></output></label>
+        <label>VOICE <input type="range" min="0" max="100" step="1" data-vol="voice" /> <output></output></label>
+        <div class="voice-pick">
+          <select id="voice-select" aria-label="HANIEL's voice">
+            <option value="bf_emma">Emma: calm, British (female)</option>
+            <option value="bf_isabella">Isabella: British (female)</option>
+            <option value="af_heart">Heart: warm, American (female)</option>
+            <option value="af_bella">Bella: American (female)</option>
+            <option value="bm_george">George: British (male)</option>
+          </select>
+          <button type="button" class="link" id="voice-test">▶ Test</button>
+        </div>
       </div>
     </section>
 
@@ -39,7 +50,7 @@
     </section>
 
     <section class="hud hud-br" aria-hidden="true">
-      <div>KEYS 1–4 · F · M · V · / CHAT · ESC</div>
+      <div>KEYS 1–4 · F · M · V · T TALK · / CHAT · ESC</div>
       <div class="dim">hover the glyphs · click the rings</div>
     </section>
 
@@ -59,6 +70,8 @@
       <div class="chat-log" id="chat-log" role="log" aria-live="polite"></div>
       <form class="chat-input" id="chat-form" autocomplete="off">
         <textarea id="chat-text" rows="1" placeholder="Speak, Master…" aria-label="Message to HANIEL"></textarea>
+        <button type="button" class="chip" id="chat-voice" aria-pressed="false" title="Read HANIEL's answers aloud">🔊 Voice</button>
+        <button type="button" class="mic" id="chat-mic" aria-pressed="false" aria-label="Talk to HANIEL (T)" title="Talk to HANIEL (T)">🎙</button>
         <button type="button" class="chip" id="chat-deep" aria-pressed="false" title="Deep Research: several rounds of searching, then a report">索 Deep Research</button>
         <button type="submit" class="send" id="chat-send" aria-label="Send">➤</button>
       </form>

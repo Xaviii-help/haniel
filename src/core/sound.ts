@@ -4,7 +4,7 @@
 import { loadVolumes, saveVolumes, toGain, type Volumes } from './volume'
 
 type OneShot = 'skill' | 'answer' | 'click' | 'connect'
-type Group = 'music' | 'effects'
+type Group = 'music' | 'effects' | 'voice'
 
 let ac: AudioContext | null = null
 let master: GainNode | null = null
@@ -16,7 +16,9 @@ let muted = false
 let shimmerTimer: ReturnType<typeof setTimeout> | undefined
 let volumes: Volumes = loadVolumes()
 // per-group levels, applied on both the dry and the reverb path
-const groupNodes: Record<Group, GainNode[]> = { music: [], effects: [] }
+const groupNodes: Record<Group, GainNode[]> = { music: [], effects: [], voice: [] }
+let ducked = false
+const groupLevel = (g: Group) => toGain(volumes[g]) * (g === 'music' && ducked ? 0.35 : 1)
 const groupWet: Partial<Record<Group, GainNode>> = {}
 const groupDry: Partial<Record<Group, GainNode>> = {}
 const masterLevel = () => (muted ? 0 : toGain(volumes.master))
@@ -168,10 +170,10 @@ export async function startAudio(): Promise<void> {
   wet = ac.createGain()
   wet.gain.value = 0.9
   wet.connect(reverb).connect(master)
-  for (const group of ['music', 'effects'] as const) {
+  for (const group of ['music', 'effects', 'voice'] as const) {
     const w = ac.createGain()
     const d = ac.createGain()
-    w.gain.value = d.gain.value = toGain(volumes[group])
+    w.gain.value = d.gain.value = groupLevel(group)
     w.connect(wet)
     d.connect(dry)
     groupWet[group] = w
@@ -235,5 +237,25 @@ export function setVolume(kind: keyof Volumes, value: number): void {
   if (!ac) return
   const t = ac.currentTime
   if (kind === 'master') master?.gain.setTargetAtTime(masterLevel(), t, 0.08)
-  else for (const n of groupNodes[kind]) n.gain.setTargetAtTime(toGain(volumes[kind]), t, 0.08)
+  else for (const n of groupNodes[kind]) n.gain.setTargetAtTime(groupLevel(kind), t, 0.08)
+}
+
+/** Where HANIEL's voice plays: a nearly dry path with a touch of the same reverb, plus a level meter. */
+export function voiceOutput(): { ctx: AudioContext; input: AudioNode; analyser: AnalyserNode } | null {
+  if (!ac) return null
+  const analyser = ac.createAnalyser()
+  analyser.fftSize = 512
+  analyser.connect(bus(0.12, 'voice'))
+  return { ctx: ac, input: analyser, analyser }
+}
+
+/** Lower the background music while HANIEL speaks. */
+export function duckMusic(on: boolean): void {
+  ducked = on
+  if (!ac) return
+  for (const n of groupNodes.music) n.gain.setTargetAtTime(groupLevel('music'), ac.currentTime, 0.4)
+}
+
+export function audioContext(): AudioContext | null {
+  return ac
 }

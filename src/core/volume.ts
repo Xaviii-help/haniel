@@ -5,10 +5,12 @@ export interface Volumes {
   music: number
   /** clicks, skill, answer and awaken sounds */
   effects: number
+  /** HANIEL's spoken replies */
+  voice: number
 }
 
 export const VOLUME_KEY = 'haniel-sound-v1'
-export const DEFAULT_VOLUMES: Volumes = { master: 0.8, music: 0.5, effects: 0.8 }
+export const DEFAULT_VOLUMES: Volumes = { master: 0.8, music: 0.5, effects: 0.8, voice: 0.9 }
 
 const clamp = (v: number) => Math.min(1, Math.max(0, v))
 
@@ -22,7 +24,7 @@ export function parseVolumes(raw: string | null): Volumes {
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return { ...DEFAULT_VOLUMES }
   const out = { ...DEFAULT_VOLUMES }
-  for (const k of ['master', 'music', 'effects'] as const) {
+  for (const k of ['master', 'music', 'effects', 'voice'] as const) {
     const v = (data as Record<string, unknown>)[k]
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = clamp(v)
   }

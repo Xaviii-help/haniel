@@ -141,6 +141,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: 4px 8px; white-space: nowrap; transition: all 0.2s;
 }
 .chip[aria-pressed='true'] { color: #000; background: #ffb547; border-color: #ffb547; box-shadow: 0 0 12px rgba(255, 170, 60, 0.8); }
+.mic {
+  width: 34px; height: 30px; border: 1px solid rgba(255, 170, 60, 0.45); background: none; color: var(--gold-hi); font-size: 14px;
+  transition: all 0.2s;
+}
+.mic:hover:not(:disabled) { box-shadow: 0 0 12px rgba(255, 170, 60, 0.6); }
+.mic[aria-pressed='true'] { background: rgba(255, 180, 70, 0.85); color: #000; animation: mic-live 1.2s ease-in-out infinite; }
+.mic:disabled { opacity: 0.35; cursor: default; }
+@keyframes mic-live { 50% { box-shadow: 0 0 0 6px rgba(255, 180, 70, 0); } 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 180, 70, 0.6); } }
+.mic:focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 2px; }
+.voice-pick { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.voice-pick select {
+  flex: 1; font: 11px var(--mono); color: var(--gold-hi); background: rgba(20, 8, 0, 0.9);
+  border: 1px solid rgba(255, 170, 60, 0.4); padding: 3px 4px;
+}
 .send {
   width: 34px; height: 30px; border: 1px solid var(--gold); background: rgba(255, 170, 60, 0.15); color: var(--gold-hi);
   font-size: 14px; transition: all 0.2s;

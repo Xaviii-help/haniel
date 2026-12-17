@@ -1,0 +1,214 @@
+import { audioContext, voiceOutput } from './sound'
+import { splitSentences, toSpeakable } from './speechText'
+
+export interface SpeakerDeps {
+  synth: (text: string, voice: string, signal: AbortSignal) => Promise<ArrayBuffer>
+  /** Plays the audio; resolves when it ends or when `signal` aborts. */
+  play: (audio: ArrayBuffer, signal: AbortSignal) => Promise<void>
+}
+
+export interface SpeakerEvents {
+  onStart: () => void
+  onEnd: () => void
+  onError: (message: string) => void
+}
+
+/** Speaks an answer sentence by sentence, preparing the next sentence while the current one plays. */
+export class Speaker {
+  speaking = false
+  private ctrl: AbortController | null = null
+  private deps: SpeakerDeps
+  private events: SpeakerEvents
+
+  constructor(deps: SpeakerDeps, events: SpeakerEvents) {
+    this.deps = deps
+    this.events = events
+  }
+
+  speak(text: string, voice: string): void {
+    this.stop()
+    const chunks = splitSentences(toSpeakable(text))
+    if (!chunks.length) return
+    const ctrl = new AbortController()
+    this.ctrl = ctrl
+    this.speaking = true
+    this.events.onStart()
+    const { signal } = ctrl
+
+    const run = async () => {
+      let next: Promise<ArrayBuffer> | null = this.deps.synth(chunks[0], voice, signal)
+      for (let i = 0; i < chunks.length && next; i++) {
+        const audio: ArrayBuffer = await next
+        if (signal.aborted) return
+        const playing = this.deps.play(audio, signal)
+        next = i + 1 < chunks.length ? this.deps.synth(chunks[i + 1], voice, signal) : null
+        next?.catch(() => {}) // a stop can leave it unawaited
+        await playing
+        if (signal.aborted) return
+      }
+    }
+
+    run()
+      .catch((err: unknown) => {
+        if (!signal.aborted) this.events.onError(err instanceof Error ? err.message : 'Speech failed')
+      })
+      .finally(() => {
+        if (this.ctrl !== ctrl) return // replaced by a newer answer
+        this.ctrl = null
+        this.speaking = false
+        this.events.onEnd()
+      })
+  }
+
+  stop(): void {
+    this.ctrl?.abort()
+  }
+}
+
+async function errorText(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = await res.json()
+    if (typeof body?.detail === 'string') return body.detail
+  } catch {
+    // not JSON
+  }
+  return `${fallback} (${res.status})`
+}
+
+/** Text to speech on HANIEL's server (Kokoro). */
+export async function httpSynth(text: string, voice: string, signal: AbortSignal): Promise<ArrayBuffer> {
+  const res = await fetch('/v1/speech/synthesize', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, voice_id: voice }),
+    signal,
+  })
+  if (!res.ok) throw new Error(await errorText(res, 'Speech synthesis failed'))
+  return res.arrayBuffer()
+}
+
+let currentAnalyser: AnalyserNode | null = null
+const meterBuf = new Float32Array(512)
+
+/** Plays WAV audio through the voice channel (its own volume, meter for the core). */
+export async function webAudioPlay(audio: ArrayBuffer, signal: AbortSignal): Promise<void> {
+  const out = voiceOutput()
+  if (!out || signal.aborted) return
+  const buffer = await out.ctx.decodeAudioData(audio.slice(0))
+  if (signal.aborted) return
+  await new Promise<void>((resolve) => {
+    const src = out.ctx.createBufferSource()
+    src.buffer = buffer
+    src.connect(out.input)
+    currentAnalyser = out.analyser
+    const done = () => {
+      signal.removeEventListener('abort', abort)
+      if (currentAnalyser === out.analyser) currentAnalyser = null
+      resolve()
+    }
+    const abort = () => { try { src.stop() } catch { /* already stopped */ } }
+    src.onended = done
+    signal.addEventListener('abort', abort)
+    src.start()
+  })
+}
+
+function rms(analyser: AnalyserNode): number {
+  const n = Math.min(meterBuf.length, analyser.fftSize)
+  const view = meterBuf.subarray(0, n)
+  analyser.getFloatTimeDomainData(view)
+  let sum = 0
+  for (let i = 0; i < n; i++) sum += view[i] * view[i]
+  return Math.sqrt(sum / n)
+}
+
+/** How loud HANIEL's voice is right now, 0..1 (for the core's glow). */
+export function voiceLevel(): number {
+  return currentAnalyser ? Math.min(1, rms(currentAnalyser) * 4) : 0
+}
+
+/** Speech to text on HANIEL's server (Whisper, on this PC). */
+export async function transcribe(audio: Blob): Promise<string> {
+  const form = new FormData()
+  form.append('file', audio, 'speech.webm')
+  const res = await fetch('/v1/speech/transcribe', { method: 'POST', body: form })
+  if (!res.ok) throw new Error(await errorText(res, 'Transcription failed'))
+  const body = await res.json()
+  return typeof body?.text === 'string' ? body.text.trim() : ''
+}
+
+/**
+ * Records from the microphone until stopped, or until the speaker has been quiet for a moment.
+ * Not unit-tested: it is a thin layer over browser media APIs.
+ */
+export class Recorder {
+  recording = false
+  level = 0
+  private rec: MediaRecorder | null = null
+  private stream: MediaStream | null = null
+  private parts: Blob[] = []
+  private timer: ReturnType<typeof setInterval> | undefined
+  private finished: Promise<Blob> | null = null
+
+  /** `onSilence` fires once when the user stops talking, or says nothing for 8 seconds. */
+  async start(onSilence: () => void): Promise<void> {
+    if (this.recording) return
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    })
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : ''
+    const rec = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined)
+    this.rec = rec
+    this.parts = []
+    rec.ondataavailable = (e) => { if (e.data.size) this.parts.push(e.data) }
+    this.finished = new Promise((resolve) => {
+      rec.onstop = () => resolve(new Blob(this.parts, { type: rec.mimeType || 'audio/webm' }))
+    })
+    rec.start(250)
+    this.recording = true
+
+    const ctx = audioContext()
+    const analyser = ctx?.createAnalyser()
+    if (ctx && analyser) {
+      analyser.fftSize = 512
+      ctx.createMediaStreamSource(this.stream).connect(analyser) // metering only, never played back
+    }
+    const started = Date.now()
+    let heard = false
+    let lastLoud = started
+    let fired = false
+    this.timer = setInterval(() => {
+      const r = analyser ? rms(analyser) : 0
+      this.level = Math.min(1, r * 6)
+      const now = Date.now()
+      if (r > 0.02) { heard = true; lastLoud = now }
+      const quietAfterSpeech = heard && now - lastLoud > 1400
+      const nothingSaid = !heard && now - started > 8000
+      if (!fired && (quietAfterSpeech || nothingSaid || now - started > 30000)) {
+        fired = true
+        onSilence()
+      }
+    }, 100)
+  }
+
+  /** Stops and returns the recording. */
+  async stop(): Promise<Blob | null> {
+    if (!this.recording || !this.rec) return null
+    this.cleanup()
+    this.rec.stop()
+    return this.finished
+  }
+
+  cancel(): void {
+    if (!this.recording) return
+    this.cleanup()
+    this.rec?.stop()
+  }
+
+  private cleanup() {
+    this.recording = false
+    this.level = 0
+    clearInterval(this.timer)
+    this.stream?.getTracks().forEach((t) => t.stop())
+  }
+}
