@@ -1,4 +1,4 @@
-import type { ChatMessage } from './conversation'
+import { CONNECTION_LOST, type ChatMessage } from './conversation'
 import { readSSE } from './sse'
 
 export interface ServerInfo {
@@ -76,8 +76,12 @@ export async function sendChat(model: string, messages: ChatMessage[], signal?: 
   })
   if (!res.ok || !res.body) throw new Error(`Request failed: ${res.status}`)
   let text = ''
+  let finished = false
   for await (const { data } of readSSE(res.body)) {
-    if (data === '[DONE]') break
+    if (data === '[DONE]') {
+      finished = true
+      break
+    }
     try {
       const content = JSON.parse(data)?.choices?.[0]?.delta?.content
       if (typeof content === 'string') text += content
@@ -85,6 +89,7 @@ export async function sendChat(model: string, messages: ChatMessage[], signal?: 
       // ignore malformed chunk
     }
   }
+  if (!finished) throw new Error(CONNECTION_LOST)
   return text
 }
 

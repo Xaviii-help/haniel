@@ -96,6 +96,13 @@ describe('Dialogue', () => {
     expect(screen.getByText(long).closest('.box-body')).toHaveClass('wrap-anywhere')
   })
 
+  test('markdown images are never loaded; alt text is shown instead', () => {
+    const log = [makeEntry('answer', 'look ![secret chart](https://evil.example/x.png?d=chat)')]
+    const { container } = render(<Dialogue log={log} elapsed={0} onClear={() => {}} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(screen.getByText('[image: secret chart]')).toBeInTheDocument()
+  })
+
   test('clear log button calls onClear', async () => {
     const onClear = vi.fn()
     const { rerender } = render(<Dialogue log={[]} elapsed={0} onClear={onClear} />)

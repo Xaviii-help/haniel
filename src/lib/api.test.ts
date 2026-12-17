@@ -27,6 +27,11 @@ describe('sendChat', () => {
     await expect(sendChat('m', [])).rejects.toThrow('Request failed: 500')
   })
 
+  test('throws when the stream ends without [DONE]', async () => {
+    fetchMock.mockResolvedValueOnce(sse(chunk('partial')))
+    await expect(sendChat('m', [])).rejects.toThrow('Request failed: connection to HANIEL lost')
+  })
+
   test('skips chunks that are not valid JSON', async () => {
     fetchMock.mockResolvedValueOnce(sse('{oops', chunk('ok'), '[DONE]'))
     await expect(sendChat('m', [])).resolves.toBe('ok')

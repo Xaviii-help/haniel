@@ -30,10 +30,35 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+type Props = { deepResearch: boolean; model: string | null; online: boolean }
 const setup = (deepResearch = false, model: string | null = 'qwen3.5:9b') =>
-  renderHook((p: { deepResearch: boolean; model: string | null }) => useDialogue(p), {
-    initialProps: { deepResearch, model },
+  renderHook((p: Props) => useDialogue(p), {
+    initialProps: { deepResearch, model, online: true } as Props,
   })
+
+test('losing the server mid-request aborts it with an error notice', async () => {
+  let signal: AbortSignal | undefined
+  sendChat.mockImplementationOnce((_m, _h, s) => {
+    signal = s
+    return new Promise((_res, rej) => s?.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError'))))
+  })
+  const { result, rerender } = setup()
+  act(() => result.current.send('hi'))
+  await act(async () => rerender({ deepResearch: false, model: 'qwen3.5:9b', online: false }))
+  expect(signal?.aborted).toBe(true)
+  expect(result.current.busy).toBe(false)
+  expect(result.current.log.some((e) => e.pending)).toBe(false)
+  expect(result.current.log.at(-1)).toMatchObject({
+    kind: 'notice', tone: 'error', text: 'Request failed: connection to HANIEL lost',
+  })
+})
+
+test('transient notices are shown but not saved', () => {
+  const { result } = setup()
+  act(() => result.current.addNotice('Connection to HANIEL established.', 'info', { transient: true }))
+  expect(result.current.log).toHaveLength(1)
+  expect(loadLog()).toEqual([])
+})
 
 test('send adds the user entry, a pending notice, then the answer', async () => {
   const d = deferred<string>()
@@ -75,7 +100,7 @@ test('ignores a second send while busy', async () => {
 test('ignores empty text and a missing model', () => {
   const { result, rerender } = setup()
   act(() => result.current.send('   '))
-  rerender({ deepResearch: false, model: null })
+  rerender({ deepResearch: false, model: null, online: true })
   act(() => result.current.send('hi'))
   expect(sendChat).not.toHaveBeenCalled()
   expect(result.current.log).toEqual([])

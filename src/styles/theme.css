@@ -41,7 +41,7 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .app {
   height: 100%;
   display: grid;
-  grid-template-columns: 340px 1fr;
+  grid-template-columns: 340px minmax(0, 1fr);
   grid-template-rows: auto 1fr;
   grid-template-areas: 'header header' 'side main';
   gap: 14px;
@@ -50,13 +50,13 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .header { grid-area: header; }
 /* padding leaves room for the frames' corner brackets, which sit 2px outside each box */
 .side { grid-area: side; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px; }
-.main { grid-area: main; display: flex; flex-direction: column; min-height: 0; padding: 0; }
+.main { grid-area: main; display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0; }
 
 @media (max-width: 820px) {
   .app {
     height: auto;
     min-height: 100%;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'header' 'side' 'main';
   }
   .main { min-height: 70vh; }
@@ -173,7 +173,8 @@ button:disabled { cursor: not-allowed; opacity: 0.45; }
 .box-body a { color: #8ff0ff; }
 .box-body pre { background: rgba(0, 0, 0, 0.35); padding: 8px; overflow-x: auto; border: 1px solid var(--frame-dim); }
 .box-body code { font-family: var(--mono); font-size: 13px; }
-.box-body table { border-collapse: collapse; }
+.box-body table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; }
+.img-placeholder { color: var(--muted); font-style: italic; }
 .box-body th, .box-body td { border: 1px solid var(--frame-dim); padding: 3px 8px; }
 
 .notice { align-self: flex-start; font-size: 14px; }

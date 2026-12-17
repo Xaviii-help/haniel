@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sendChat, streamResearch } from '../lib/api'
-import { buildHistory, loadLog, makeEntry, saveLog, type LogEntry } from '../lib/conversation'
+import { buildHistory, CONNECTION_LOST, loadLog, makeEntry, saveLog, type LogEntry } from '../lib/conversation'
 import { connectEvents, noticeForEvent } from '../lib/events'
 
-export function useDialogue(opts: { model: string | null; deepResearch: boolean }) {
+export function useDialogue(opts: { model: string | null; deepResearch: boolean; online: boolean }) {
   const [log, setLog] = useState<LogEntry[]>(() => loadLog())
   const [busy, setBusy] = useState(false)
   const [elapsed, setElapsed] = useState(0)
@@ -11,6 +11,7 @@ export function useDialogue(opts: { model: string | null; deepResearch: boolean 
   const logRef = useRef(log)
   const busyRef = useRef(false)
   const abortRef = useRef<AbortController | null>(null)
+  const lostRef = useRef(false)
   const optsRef = useRef(opts)
   optsRef.current = opts
 
@@ -22,7 +23,8 @@ export function useDialogue(opts: { model: string | null; deepResearch: boolean 
   const append = useCallback((entry: LogEntry) => update((prev) => [...prev, entry]), [update])
 
   const addNotice = useCallback(
-    (text: string, tone: 'info' | 'error' = 'info') => append(makeEntry('notice', text, { tone })),
+    (text: string, tone: 'info' | 'error' = 'info', extra: { transient?: boolean } = {}) =>
+      append(makeEntry('notice', text, { tone, ...extra })),
     [append],
   )
 
@@ -40,6 +42,14 @@ export function useDialogue(opts: { model: string | null; deepResearch: boolean 
   )
 
   useEffect(() => () => abortRef.current?.abort(), [])
+
+  // The server went away while we were waiting: give up instead of hanging on "Analysing…".
+  useEffect(() => {
+    if (!opts.online && busyRef.current && abortRef.current) {
+      lostRef.current = true
+      abortRef.current.abort()
+    }
+  }, [opts.online])
 
   useEffect(() => {
     if (!busy) return
@@ -63,6 +73,7 @@ export function useDialogue(opts: { model: string | null; deepResearch: boolean 
 
       const controller = new AbortController()
       abortRef.current = controller
+      lostRef.current = false
       const dropPending = () => update((prev) => prev.filter((e) => e.id !== pending.id))
 
       const run = async () => {
@@ -91,9 +102,10 @@ export function useDialogue(opts: { model: string | null; deepResearch: boolean 
 
       run()
         .catch((err: unknown) => {
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted && !lostRef.current) return
           dropPending()
-          addNotice(err instanceof Error ? err.message : 'Request failed', 'error')
+          const message = lostRef.current ? CONNECTION_LOST : err instanceof Error ? err.message : 'Request failed'
+          addNotice(message, 'error')
         })
         .finally(() => {
           busyRef.current = false

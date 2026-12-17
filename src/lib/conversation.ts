@@ -11,6 +11,8 @@ export interface LogEntry {
   tone?: 'info' | 'error'
   /** the live "Analysing…" notice; never persisted */
   pending?: boolean
+  /** shown this session only, e.g. connection notices; never persisted */
+  transient?: boolean
 }
 
 export interface ChatMessage {
@@ -18,6 +20,7 @@ export interface ChatMessage {
   content: string
 }
 
+export const CONNECTION_LOST = 'Request failed: connection to HANIEL lost'
 export const LOG_KEY = 'haniel-log-v1'
 export const MAX_EXCHANGES = 10
 
@@ -51,7 +54,7 @@ export function loadLog(storage: Storage = window.localStorage): LogEntry[] {
 
 export function saveLog(log: LogEntry[], storage: Storage = window.localStorage): void {
   try {
-    storage.setItem(LOG_KEY, JSON.stringify(log.filter((e) => !e.pending)))
+    storage.setItem(LOG_KEY, JSON.stringify(log.filter((e) => !e.pending && !e.transient)))
   } catch {
     // Storage full or unavailable: the log simply isn't persisted.
   }

@@ -35,6 +35,12 @@ describe('loadLog', () => {
     expect(loadLog()).toEqual([good])
   })
 
+  test('does not persist transient notices', () => {
+    const a = makeEntry('user', 'hi')
+    saveLog([makeEntry('notice', 'Connection to HANIEL established.', { transient: true }), a])
+    expect(loadLog()).toEqual([a])
+  })
+
   test('round-trips through saveLog without pending entries', () => {
     const a = makeEntry('user', 'hi')
     const pending = makeEntry('notice', 'Analysing…', { pending: true })

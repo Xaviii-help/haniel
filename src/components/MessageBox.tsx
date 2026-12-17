@@ -22,6 +22,8 @@ export function MessageBox({ entry, elapsed }: { entry: LogEntry; elapsed: numbe
             remarkPlugins={[remarkGfm]}
             components={{
               a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
+              // Never load images: a reply could embed a URL that leaks the chat to another site.
+              img: ({ alt }) => <span className="img-placeholder">[image: {alt || 'untitled'}]</span>,
             }}
           >
             {entry.text}

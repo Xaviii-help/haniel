@@ -13,11 +13,11 @@ export default function App() {
   const online = connection === 'online'
   const vitals = useVitals(online)
   const [deepResearch, setDeepResearch] = useState(false)
-  const { log, busy, elapsed, send, clear, addNotice } = useDialogue({ model: info?.model ?? null, deepResearch })
+  const { log, busy, elapsed, send, clear, addNotice } = useDialogue({ model: info?.model ?? null, deepResearch, online })
 
   const wasConnected = useRef(false)
   useEffect(() => {
-    if (justConnected && !wasConnected.current) addNotice('Connection to HANIEL established.')
+    if (justConnected && !wasConnected.current) addNotice('Connection to HANIEL established.', 'info', { transient: true })
     wasConnected.current = justConnected
   }, [justConnected, addNotice])
 
