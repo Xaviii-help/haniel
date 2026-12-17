@@ -9,6 +9,10 @@ import { getVolumes, play, setIntensity, setVolume, startAudio, toggleMute } fro
 import type { Volumes } from './volume'
 import { STATE_PARAMS, type CoreState } from './states'
 import { fetchSystemInfo, runDiagnostics, type SystemInfo } from './systemInfo'
+import { sendChat, streamResearch } from '../lib/api'
+import { connectEvents } from '../lib/events'
+import { ChatSession, type Activity } from './chat'
+import { mountTranscript } from './chatView'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = $<HTMLCanvasElement>('c')
@@ -46,7 +50,7 @@ function setMode(mode: Mode) {
 }
 
 /** Settle into responding, show the output marker, then return to idle. */
-function respond(message: string | null, kind: 'Answer' | 'Notice' = 'Answer') {
+function respond(message: string | null, kind: 'Answer' | 'Notice' | 'Warning' = 'Answer') {
   clearTimeout(answerTimer)
   setModeButton('answer')
   setCore('responding', 'Delivering output')
@@ -90,9 +94,14 @@ function renderSystem() {
   $('id-model').textContent = sys.model ?? '—'
 }
 
+let serverMisses = 0
 async function refreshSystem() {
   sys = await fetchSystemInfo()
   renderSystem()
+  // two missed checks in a row while waiting for a reply: the server is gone
+  serverMisses = sys.model ? 0 : serverMisses + 1
+  if (serverMisses >= 2) chat.serverLost()
+  updateChatControls()
 }
 
 $('sys-toggle').addEventListener('click', () => {
@@ -135,7 +144,10 @@ async function skillResult(s: Skill): Promise<string> {
         ? `${s.name} runs on the core model ${sys.model} (agent ${sys.agent ?? 'unknown'}).`
         : `${s.name} needs the core model, but the server is not responding.`
     case 'retrieval':
-      return 'Deep Research is available on the server. It runs when a question is asked with Deep Research switched on.'
+      setDeepResearch(!deepResearch)
+      return deepResearch
+        ? 'Deep Research switched on. Your next questions get several rounds of searching and a report.'
+        : 'Deep Research switched off. HANIEL answers directly again.'
     case 'web':
       return 'Web Search is equipped. HANIEL uses it automatically when a question needs current information.'
     case 'memory':
@@ -299,6 +311,13 @@ volToggle.addEventListener('click', () => { play('click', 0.5); toggleVolume() }
 let typed = ''
 addEventListener('keydown', (e) => {
   if (!booted || e.ctrlKey || e.metaKey || e.altKey) return
+  // typing in the chat or a slider never triggers shortcuts
+  const t = e.target as HTMLElement | null
+  if (t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT')) {
+    if (e.key === 'Escape') t.blur()
+    return
+  }
+  if (e.key === '/') { e.preventDefault(); chatText.focus(); return }
   const keyModes: Record<string, Mode> = { '1': 'idle', '2': 'thinking', '3': 'skill', '4': 'answer' }
   if (keyModes[e.key]) { play('click', 0.6); setMode(keyModes[e.key]); return }
   if (e.key === 'Escape') {
@@ -371,4 +390,109 @@ gate.addEventListener('click', async () => {
   booted = true
   notify('Notice', sys.model ? 'Connection to HANIEL established.' : 'HANIEL server unreachable. Display only.', 3600)
   setInterval(refreshSystem, 5000)
+  connectEvents((ev) => chat.toolEvent(ev))
+  updateChatControls()
+  chatText.focus({ preventScroll: true })
 })
+
+// ── chat ────────────────────────────────────────────────────────────
+const chatEl = $('chat')
+const chatText = $<HTMLTextAreaElement>('chat-text')
+const chatSend = $<HTMLButtonElement>('chat-send')
+const chatDeep = $<HTMLButtonElement>('chat-deep')
+const chatClear = $<HTMLButtonElement>('chat-clear')
+const chatCollapse = $<HTMLButtonElement>('chat-collapse')
+const renderTranscript = mountTranscript($('chat-log'))
+let deepResearch = false
+let elapsedTimer: ReturnType<typeof setInterval> | undefined
+
+const TOOL_NAMES: Record<string, string> = { web_search: 'Web Search', research: 'Deep Research' }
+const toolName = (t: string) => TOOL_NAMES[t] ?? t
+
+function onActivity(a: Activity) {
+  switch (a.type) {
+    case 'start':
+      clearTimeout(answerTimer)
+      setModeButton('thinking')
+      setCore('thinking', deepResearch ? 'Deep Research' : 'Analysing input')
+      elapsedTimer = setInterval(() => renderTranscript(chat.log, elapsed()), 1000)
+      break
+    case 'tool':
+      if (a.phase === 'start') {
+        setCore('processing', `Skill: ${toolName(a.tool)}`)
+        scene.flare()
+        play('skill')
+        if (chatEl.classList.contains('collapsed')) notify('Notice', `Skill [${toolName(a.tool)}] activated.`, 2600)
+      } else {
+        setCore('thinking', 'Analysing results')
+      }
+      break
+    case 'answer':
+      clearInterval(elapsedTimer)
+      respond(chatEl.classList.contains('collapsed') ? a.text.slice(0, 160) + (a.text.length > 160 ? '…' : '') : null)
+      break
+    case 'error':
+      clearInterval(elapsedTimer)
+      respond(a.text, 'Warning')
+      break
+  }
+  updateChatControls()
+}
+
+const elapsed = () => (chat.busy ? Math.floor((Date.now() - chat.startedAt) / 1000) : 0)
+
+const chat = new ChatSession({ sendChat, streamResearch, storage: localStorage }, onActivity, (log) => {
+  renderTranscript(log, elapsed())
+  updateChatControls()
+})
+renderTranscript(chat.log, 0)
+
+function updateChatControls() {
+  const ready = !!sys.model
+  chatSend.disabled = !ready || chat.busy || !chatText.value.trim()
+  chatClear.disabled = chat.busy || chat.log.length === 0
+  chatText.placeholder = !ready
+    ? 'Waiting for HANIEL’s server…'
+    : chat.busy
+      ? 'HANIEL is analysing…'
+      : deepResearch ? 'Ask a research question, Master…' : 'Speak, Master…'
+}
+
+function setDeepResearch(on: boolean) {
+  deepResearch = on
+  chatDeep.setAttribute('aria-pressed', String(on))
+  updateChatControls()
+}
+
+function autosize() {
+  chatText.style.height = 'auto'
+  chatText.style.height = `${chatText.scrollHeight}px`
+}
+
+function submit() {
+  if (!chat.send(chatText.value, sys.model, deepResearch)) return
+  play('click', 0.6)
+  chatText.value = ''
+  autosize()
+  if (chatEl.classList.contains('collapsed')) toggleCollapse()
+}
+
+$('chat-form').addEventListener('submit', (e) => { e.preventDefault(); submit() })
+chatText.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() }
+})
+chatText.addEventListener('input', () => { autosize(); updateChatControls() })
+chatDeep.addEventListener('click', () => {
+  play('click', 0.5)
+  setDeepResearch(!deepResearch)
+  notify('Notice', deepResearch ? 'Deep Research switched on.' : 'Deep Research switched off.', 2200)
+})
+chatClear.addEventListener('click', () => { play('click', 0.4); chat.clear() })
+
+function toggleCollapse() {
+  const collapsed = chatEl.classList.toggle('collapsed')
+  chatCollapse.textContent = collapsed ? 'Show ▴' : 'Hide ▾'
+  chatCollapse.setAttribute('aria-expanded', String(!collapsed))
+}
+chatCollapse.addEventListener('click', () => { play('click', 0.4); toggleCollapse() })
+updateChatControls()

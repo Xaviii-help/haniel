@@ -39,7 +39,7 @@
     </section>
 
     <section class="hud hud-br" aria-hidden="true">
-      <div>KEYS 1–4 · F · M · V · ESC</div>
+      <div>KEYS 1–4 · F · M · V · / CHAT · ESC</div>
       <div class="dim">hover the glyphs · click the rings</div>
     </section>
 
@@ -47,6 +47,22 @@
     <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
     <div id="holo" class="holo" role="dialog" aria-label="Ring information" hidden></div>
     <div id="radial" class="radial" hidden></div>
+
+    <section class="chat" id="chat" aria-label="Conversation with HANIEL">
+      <div class="chat-head" id="chat-head">
+        <span>《 対話 (Dialogue) 》</span>
+        <span class="chat-head-actions">
+          <button type="button" class="link" id="chat-clear">Clear log</button>
+          <button type="button" class="link" id="chat-collapse" aria-expanded="true" aria-controls="chat-log">Hide ▾</button>
+        </span>
+      </div>
+      <div class="chat-log" id="chat-log" role="log" aria-live="polite"></div>
+      <form class="chat-input" id="chat-form" autocomplete="off">
+        <textarea id="chat-text" rows="1" placeholder="Speak, Master…" aria-label="Message to HANIEL"></textarea>
+        <button type="button" class="chip" id="chat-deep" aria-pressed="false" title="Deep Research: several rounds of searching, then a report">索 Deep Research</button>
+        <button type="submit" class="send" id="chat-send" aria-label="Send">➤</button>
+      </form>
+    </section>
 
     <nav class="modes" aria-label="Core mode">
       <button type="button" data-mode="idle" class="on">1 Idle</button>
