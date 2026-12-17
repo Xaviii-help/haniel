@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HANIEL — sphere preview</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+      canvas { display: block; }
+      .hud { position: fixed; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px;
+             color: rgba(255, 196, 92, 0.85); text-shadow: 0 0 6px rgba(255, 160, 40, 0.8); letter-spacing: 0.08em; pointer-events: none; }
+      .hud b { color: #ffe9b0; font-weight: 600; }
+      #tl { top: 28px; left: 34px; } #tr { top: 28px; right: 34px; text-align: right; }
+      #bl { bottom: 28px; left: 34px; } #br { bottom: 28px; right: 34px; text-align: right; }
+      .demo { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; }
+      .demo button { font: 12px 'Cascadia Mono', Consolas, monospace; color: #ffcf7a; background: rgba(40, 20, 0, 0.6);
+                     border: 1px solid rgba(255, 170, 60, 0.5); padding: 4px 10px; cursor: pointer; letter-spacing: 0.06em; }
+      .demo button.on { color: #000; background: #ffb547; box-shadow: 0 0 12px rgba(255, 170, 60, 0.8); }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <div class="hud" id="tl">《 ハニエル (Haniel) 》<br />CORE <b id="core">qwen3.5:9b</b><br />STATE <b id="state">IDLE</b></div>
+    <div class="hud" id="tr">GPU LOAD (AVG) <b id="gpu">—</b><br />SPEED <b id="speed">—</b><br />POWER <b id="power">—</b></div>
+    <div class="hud" id="bl">栄光之王 (Lord of Glory)<br />正義之王 (Lord of Justice)</div>
+    <div class="hud" id="br">PREVIEW BUILD<br />KEYS 1–4</div>
+    <div class="demo">
+      <button data-s="idle" class="on">1 Idle</button>
+      <button data-s="thinking">2 Thinking</button>
+      <button data-s="skill">3 Skill [web_search]</button>
+      <button data-s="answer">4 Answer</button>
+    </div>
+    <script type="module" src="/src/preview/sphere.ts"></script>
+  </body>
+</html>
