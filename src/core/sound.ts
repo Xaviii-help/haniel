@@ -7,14 +7,14 @@ let ac: AudioContext | null = null
 let master: GainNode | null = null
 let dry: GainNode | null = null
 let wet: GainNode | null = null
-let padFilter: BiquadFilterNode | null = null
 let padGain: GainNode | null = null
 let intensity = 0
 let muted = false
 let shimmerTimer: ReturnType<typeof setTimeout> | undefined
 
 // A-minor-ish "suspended" colour: calm, a little mysterious.
-const PAD_NOTES = [110, 164.81, 220, 246.94] // A2 E3 A3 B3
+// high, pure tones a fifth and an octave apart: no low drone, no detuning, so nothing pulses or rumbles
+const AMBIENT_NOTES = [440, 659.25, 880] // A4 E5 A5
 const GLASS_SCALE = [880, 987.77, 1318.51, 1479.98, 1760, 1975.53] // A5 B5 E6 F#6 A6 B6
 
 function impulse(ctx: AudioContext, seconds: number, decay: number): AudioBuffer {
@@ -104,47 +104,30 @@ function swell(freq: number, when: number, level: number, dur: number) {
 }
 
 function startPad() {
-  padFilter = ac!.createBiquadFilter()
-  padFilter.type = 'lowpass'
-  padFilter.frequency.value = 600
-  padFilter.Q.value = 0.5
   padGain = ac!.createGain()
   padGain.gain.value = 0
-  padFilter.connect(padGain).connect(bus(0.7))
+  padGain.connect(bus(0.85))
 
-  // detuned pairs breathe slowly against each other
-  for (const f of PAD_NOTES) {
-    for (const det of [-4, 4]) {
-      const o = ac!.createOscillator()
-      o.type = f < 150 ? 'sine' : 'triangle'
-      o.frequency.value = f
-      o.detune.value = det
-      const g = ac!.createGain()
-      g.gain.value = f < 150 ? 0.09 : 0.035
-      o.connect(g).connect(padFilter)
-      o.start()
-    }
-  }
-  // a breath of air on top, gently moving
-  const n = ac!.createBufferSource()
-  n.buffer = noiseBuffer(ac!, 6)
-  n.loop = true
-  const nf = ac!.createBiquadFilter()
-  nf.type = 'bandpass'
-  nf.frequency.value = 1800
-  nf.Q.value = 0.6
-  const ng = ac!.createGain()
-  ng.gain.value = 0.025
-  const lfo = ac!.createOscillator()
-  const lfoAmt = ac!.createGain()
-  lfo.frequency.value = 0.07
-  lfoAmt.gain.value = 900
-  lfo.connect(lfoAmt).connect(nf.frequency)
-  lfo.start()
-  n.connect(nf).connect(ng).connect(padGain)
-  n.start()
+  // pure sine tones that slowly fade in and out on their own long cycles, like distant light
+  AMBIENT_NOTES.forEach((f, i) => {
+    const o = ac!.createOscillator()
+    o.type = 'sine'
+    o.frequency.value = f
+    const g = ac!.createGain()
+    const base = [0.022, 0.012, 0.007][i]
+    g.gain.value = base
+    // a very slow swell (19 to 31 seconds per breath), never fast enough to sound like a pulse
+    const lfo = ac!.createOscillator()
+    lfo.frequency.value = 1 / (19 + i * 6)
+    const depth = ac!.createGain()
+    depth.gain.value = base * 0.8
+    lfo.connect(depth).connect(g.gain)
+    lfo.start()
+    o.connect(g).connect(padGain!)
+    o.start()
+  })
 
-  padGain.gain.linearRampToValueAtTime(0.55, ac!.currentTime + 4)
+  padGain.gain.linearRampToValueAtTime(0.5, ac!.currentTime + 6)
 }
 
 /** Faint crystalline "data" pings while thinking; density follows intensity. */
@@ -208,13 +191,9 @@ export function play(name: OneShot, volume = 1): void {
   }
 }
 
-/** 0 = calm idle, 1 = working hard: the pad opens up a little and data pings appear. No pitch change. */
+/** 0 = calm idle, 1 = working hard. Only the faint glass pings get denser; the background itself never changes. */
 export function setIntensity(level: number): void {
   intensity = level
-  if (!ac || !padFilter || !padGain) return
-  const t = ac.currentTime
-  padFilter.frequency.setTargetAtTime(600 + level * 900, t, 1.2)
-  padGain.gain.setTargetAtTime(0.55 + level * 0.15, t, 1.2)
 }
 
 export function toggleMute(): boolean {
