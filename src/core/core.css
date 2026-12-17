@@ -1,0 +1,146 @@
+:root {
+  --gold: #ffcf7a;
+  --gold-hi: #ffe9b0;
+  --amber: rgba(255, 176, 64, 0.85);
+  --amber-dim: rgba(255, 170, 60, 0.35);
+  --glow: 0 0 6px rgba(255, 160, 40, 0.8);
+  --mono: 'Cascadia Mono', Consolas, monospace;
+  --jp: 'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Segoe UI', sans-serif;
+  color-scheme: dark;
+}
+
+html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+canvas { display: block; transition: opacity 0.45s ease; }
+body.fs-shift canvas { opacity: 0.15; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.hot { cursor: pointer; }
+
+/* ── HUD text ─────────────────────────────────────── */
+.hud {
+  position: fixed; font: 12px var(--mono); color: var(--amber); text-shadow: var(--glow);
+  letter-spacing: 0.08em; line-height: 1.6; z-index: 2;
+}
+.hud b { color: var(--gold-hi); font-weight: 600; }
+.hud .dim { opacity: 0.6; }
+.hud-tl { top: 28px; left: 34px; pointer-events: none; }
+.hud-title { font-family: var(--jp); font-size: 13px; color: var(--gold); }
+.hud-tr { top: 24px; right: 34px; text-align: right; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.hud-bl { bottom: 28px; left: 34px; font-family: var(--jp); pointer-events: none; }
+.hud-br { bottom: 28px; right: 34px; text-align: right; pointer-events: none; }
+
+.hud-toggle {
+  background: none; border: none; padding: 0; color: var(--gold); text-shadow: var(--glow);
+  font: 12px var(--mono); letter-spacing: 0.12em;
+}
+.hud-toggle .chev { display: inline-block; transition: transform 0.25s; }
+.hud-toggle[aria-expanded='true'] .chev { transform: rotate(90deg); }
+.sys-rows {
+  margin: 2px 0 0; padding: 8px 10px; display: grid; grid-template-columns: auto auto; gap: 2px 14px;
+  border: 1px solid var(--amber-dim); background: rgba(30, 14, 0, 0.35); backdrop-filter: blur(2px);
+  animation: holo-in 0.3s ease-out both;
+}
+.sys-rows dt { opacity: 0.7; text-align: left; }
+.sys-rows dd { margin: 0; color: var(--gold-hi); }
+.sys-mini b { margin-left: 6px; }
+
+.ctl-row { display: flex; gap: 6px; margin-top: 6px; }
+.ctl, .modes button {
+  font: 12px var(--mono); color: var(--gold); background: rgba(40, 20, 0, 0.55);
+  border: 1px solid rgba(255, 170, 60, 0.5); padding: 4px 10px; letter-spacing: 0.06em;
+  transition: box-shadow 0.2s, background 0.2s, color 0.2s;
+}
+.ctl:hover, .modes button:hover { box-shadow: 0 0 10px rgba(255, 170, 60, 0.6); }
+.ctl:focus-visible, .modes button:focus-visible, .radial-skill:focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 2px; }
+
+.modes { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 3; }
+.modes button.on { color: #000; background: #ffb547; box-shadow: 0 0 12px rgba(255, 170, 60, 0.8); }
+
+/* ── notifications (Great Sage style) ─────────────── */
+.notices {
+  position: fixed; top: 22px; left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; width: min(560px, 80vw);
+}
+.notice {
+  font: 13px var(--jp); color: var(--gold-hi); text-align: center; padding: 8px 18px;
+  background: radial-gradient(ellipse at center, rgba(60, 30, 0, 0.55), rgba(0, 0, 0, 0) 75%);
+  border-top: 1px solid var(--amber-dim); border-bottom: 1px solid var(--amber-dim);
+  text-shadow: 0 0 8px rgba(255, 170, 60, 0.9); animation: notice-in 0.5s ease-out both;
+}
+.notice .kind { display: block; font-size: 12px; letter-spacing: 0.3em; color: var(--gold); margin-bottom: 2px; }
+.notice.out { animation: notice-out 0.6s ease-in both; }
+
+/* ── tooltip & holographic panel ──────────────────── */
+.tooltip, .holo {
+  position: fixed; z-index: 5; font: 12px var(--mono); color: var(--amber); text-shadow: var(--glow);
+  border: 1px solid var(--amber-dim); background: rgba(24, 10, 0, 0.55); backdrop-filter: blur(3px);
+  padding: 8px 12px; max-width: 280px; pointer-events: none;
+}
+.tooltip .t, .holo .t { font: 13px var(--jp); color: var(--gold-hi); margin-bottom: 3px; }
+.holo { pointer-events: auto; animation: holo-in 0.35s ease-out both; }
+.holo::before, .holo::after {
+  content: ''; position: absolute; width: 10px; height: 10px; border: 1.5px solid var(--gold);
+}
+.holo::before { top: -2px; left: -2px; border-right: 0; border-bottom: 0; }
+.holo::after { bottom: -2px; right: -2px; border-left: 0; border-top: 0; }
+.holo .close { position: absolute; top: 2px; right: 6px; background: none; border: 0; color: var(--gold); font-size: 14px; }
+.holo ul { margin: 0; padding: 0; list-style: none; }
+
+/* ── radial skill menu ───────────────────────────── */
+.radial { position: fixed; inset: 0; z-index: 4; }
+.radial-ring {
+  position: absolute; border-radius: 50%; border: 1px solid var(--amber-dim);
+  box-shadow: 0 0 20px rgba(255, 150, 30, 0.25), inset 0 0 30px rgba(255, 150, 30, 0.12);
+  animation: radial-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; pointer-events: none;
+}
+.radial-skill {
+  position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%;
+  border: 1px solid rgba(255, 170, 60, 0.55); background: radial-gradient(circle, rgba(70, 34, 0, 0.75), rgba(10, 4, 0, 0.6));
+  color: var(--gold); display: grid; place-items: center; text-shadow: var(--glow);
+  animation: skill-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+}
+.radial-skill .sym { font: 26px var(--jp); line-height: 1; }
+.radial-skill .nm { position: absolute; top: 68px; width: 130px; left: -33px; text-align: center; font: 11px var(--mono); color: var(--amber); }
+.radial-skill.sealed { opacity: 0.55; }
+.radial-skill:hover, .radial-skill:focus-visible { transform: scale(1.12); border-color: var(--gold-hi); box-shadow: 0 0 18px rgba(255, 180, 60, 0.8); }
+.radial-skill.chosen { animation: activate 1.2s ease-out both; border-color: #fff3cf; }
+.radial-center {
+  position: absolute; width: 240px; margin-left: -120px; text-align: center; pointer-events: none;
+  font: 12px var(--mono); color: var(--amber); text-shadow: var(--glow);
+}
+.radial-center .t { font: 15px var(--jp); color: var(--gold-hi); }
+.radial-center .st { margin-top: 4px; letter-spacing: 0.2em; }
+
+/* ── awaken & boot ───────────────────────────────── */
+.awaken {
+  position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.86); z-index: 10;
+  cursor: pointer; transition: opacity 0.9s; font-family: var(--jp); text-align: center;
+}
+.awaken.booting { cursor: default; }
+.awaken.gone { opacity: 0; pointer-events: none; }
+.awaken .jp { font-size: 46px; letter-spacing: 0.3em; color: #ffd27a; text-shadow: 0 0 18px rgba(255, 170, 50, 0.9); }
+.awaken .en { margin-top: 10px; font-size: 14px; letter-spacing: 0.5em; color: rgba(255, 200, 110, 0.8); }
+.awaken .hint { margin-top: 28px; font: 12px var(--mono); color: rgba(255, 200, 110, 0.6); animation: blink 1.6s infinite; }
+.awaken.booting .hint { display: none; }
+.boot { list-style: none; padding: 0; margin: 22px auto 0; font: 12px var(--mono); color: var(--amber); text-align: left; width: 360px; min-height: 120px; }
+.boot li { animation: notice-in 0.35s ease-out both; }
+.boot li.ok::after { content: ' ✓'; color: var(--gold-hi); }
+
+@keyframes blink { 50% { opacity: 0.3; } }
+@keyframes notice-in { from { opacity: 0; transform: translateY(-6px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes notice-out { to { opacity: 0; transform: translateY(-6px); filter: blur(3px); } }
+@keyframes holo-in { from { opacity: 0; transform: scale(0.96); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes radial-in { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+@keyframes skill-in { from { opacity: 0; transform: scale(0.3); } to { opacity: 1; transform: none; } }
+@keyframes activate {
+  0% { box-shadow: 0 0 0 0 rgba(255, 200, 90, 0.9); }
+  60% { box-shadow: 0 0 0 26px rgba(255, 200, 90, 0); background: rgba(255, 190, 80, 0.35); }
+  100% { box-shadow: 0 0 18px rgba(255, 180, 60, 0.8); }
+}
+
+@media (max-width: 700px) {
+  .hud-br, .hud-bl { display: none; }
+  .modes { bottom: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition: none !important; }
+}

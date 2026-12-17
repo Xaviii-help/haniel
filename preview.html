@@ -3,46 +3,60 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>HANIEL — sphere preview</title>
-    <style>
-      html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-      canvas { display: block; }
-      .hud { position: fixed; font-family: 'Cascadia Mono', Consolas, monospace; font-size: 12px;
-             color: rgba(255, 196, 92, 0.85); text-shadow: 0 0 6px rgba(255, 160, 40, 0.8); letter-spacing: 0.08em; pointer-events: none; }
-      .hud b { color: #ffe9b0; font-weight: 600; }
-      #tl { top: 28px; left: 34px; } #tr { top: 28px; right: 34px; text-align: right; }
-      #bl { bottom: 28px; left: 34px; } #br { bottom: 28px; right: 34px; text-align: right; }
-      .demo { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; }
-      .ctl, .demo button { font: 12px 'Cascadia Mono', Consolas, monospace; color: #ffcf7a; background: rgba(40, 20, 0, 0.6);
-                     border: 1px solid rgba(255, 170, 60, 0.5); padding: 4px 10px; cursor: pointer; letter-spacing: 0.06em; }
-      #awaken { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,0.82); z-index: 10;
-                cursor: pointer; transition: opacity 0.8s; font-family: 'Yu Gothic UI', 'Segoe UI', sans-serif; text-align: center; }
-      #awaken.gone { opacity: 0; pointer-events: none; }
-      #awaken .jp { font-size: 46px; letter-spacing: 0.3em; color: #ffd27a; text-shadow: 0 0 18px rgba(255,170,50,0.9); }
-      #awaken .en { margin-top: 10px; font-size: 14px; letter-spacing: 0.5em; color: rgba(255,200,110,0.8); }
-      #awaken .hint { margin-top: 28px; font: 12px 'Cascadia Mono', Consolas, monospace; color: rgba(255,200,110,0.6); animation: blink 1.6s infinite; }
-      @keyframes blink { 50% { opacity: 0.3; } }
-      .corner-ctl { position: fixed; top: 92px; right: 34px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
-      .demo button.on { color: #000; background: #ffb547; box-shadow: 0 0 12px rgba(255, 170, 60, 0.8); }
-    </style>
+    <title>HANIEL — core</title>
   </head>
   <body>
-    <canvas id="c"></canvas>
-    <div class="hud" id="tl">《 ハニエル (Haniel) 》<br />CORE <b id="core">qwen3.5:9b</b><br />STATE <b id="state">IDLE</b></div>
-    <div class="hud" id="tr">GPU LOAD (AVG) <b id="gpu">—</b><br />SPEED <b id="speed">—</b><br />POWER <b id="power">—</b></div>
-    <div class="hud" id="bl">栄光之王 (Lord of Glory)<br />正義之王 (Lord of Justice)</div>
-    <div class="hud" id="br">PREVIEW BUILD<br />KEYS 1–4 · F FULL SCREEN · M MUTE</div>
-    <div class="corner-ctl demo-like">
-      <button id="fs" class="ctl">⛶ Full screen (F)</button>
-      <button id="mute" class="ctl">Sound: on</button>
+    <canvas id="c" aria-hidden="true"></canvas>
+
+    <section class="hud hud-tl" aria-label="Identity">
+      <div class="hud-title">《 ハニエル (Haniel) 》</div>
+      <div>CORE <b id="id-model">—</b></div>
+      <div>STATE <b id="id-state">IDLE</b></div>
+    </section>
+
+    <section class="hud hud-tr" aria-label="System information">
+      <button type="button" class="hud-toggle" id="sys-toggle" aria-expanded="false" aria-controls="sys-rows">
+        《 SYSTEM 》 <span class="chev" aria-hidden="true">▸</span>
+      </button>
+      <dl class="sys-rows" id="sys-rows" hidden></dl>
+      <div class="sys-mini" id="sys-mini"></div>
+      <div class="ctl-row">
+        <button type="button" class="ctl" id="fs">⛶ Full screen (F)</button>
+        <button type="button" class="ctl" id="mute" aria-pressed="false">Sound: on (M)</button>
+      </div>
+    </section>
+
+    <section class="hud hud-bl" aria-label="Titles">
+      <div>栄光之王 (Lord of Glory)</div>
+      <div>正義之王 (Lord of Justice)</div>
+    </section>
+
+    <section class="hud hud-br" aria-hidden="true">
+      <div>KEYS 1–4 · F · M · ESC</div>
+      <div class="dim">hover the glyphs · click the rings</div>
+    </section>
+
+    <div id="notices" class="notices" aria-live="polite"></div>
+    <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+    <div id="holo" class="holo" role="dialog" aria-label="Ring information" hidden></div>
+    <div id="radial" class="radial" hidden></div>
+
+    <nav class="modes" aria-label="Core mode">
+      <button type="button" data-mode="idle" class="on">1 Idle</button>
+      <button type="button" data-mode="thinking">2 Thinking</button>
+      <button type="button" data-mode="skill" aria-haspopup="true">3 Skill</button>
+      <button type="button" data-mode="answer">4 Answer</button>
+    </nav>
+
+    <div id="awaken" class="awaken">
+      <div>
+        <div class="jp">ハニエル</div>
+        <div class="en">HANIEL · LORD OF GLORY</div>
+        <div class="hint">[ click to awaken ]</div>
+        <ol class="boot" id="boot" aria-live="polite"></ol>
+      </div>
     </div>
-    <div id="awaken"><div><div class="jp">ハニエル</div><div class="en">HANIEL · LORD OF GLORY</div><div class="hint">[ click to awaken ]</div></div></div>
-    <div class="demo">
-      <button data-s="idle" class="on">1 Idle</button>
-      <button data-s="thinking">2 Thinking</button>
-      <button data-s="skill">3 Skill [web_search]</button>
-      <button data-s="answer">4 Answer</button>
-    </div>
-    <script type="module" src="/src/preview/sphere.ts"></script>
+
+    <script type="module" src="/src/core/main.ts"></script>
   </body>
 </html>
