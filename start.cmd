@@ -7,7 +7,7 @@ for /f %%c in ('curl -s -o nul -w "%%{http_code}" http://127.0.0.1:8000/health')
 if not "%CODE%"=="200" (
   echo Awakening HANIEL server...
   pushd "%~dp0.."
-  uv run --extra desktop haniel start
+  uv run --extra desktop --extra voice haniel start
   popd
 )
 
