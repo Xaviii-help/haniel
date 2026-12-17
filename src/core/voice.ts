@@ -131,6 +131,7 @@ export function voiceLevel(): number {
 export async function transcribe(audio: Blob): Promise<string> {
   const form = new FormData()
   form.append('file', audio, 'speech.webm')
+  form.append('hotwords', 'Haniel') // so Whisper hears the name, not "Daniels"
   const res = await fetch('/v1/speech/transcribe', { method: 'POST', body: form })
   if (!res.ok) throw new Error(await errorText(res, 'Transcription failed'))
   const body = await res.json()

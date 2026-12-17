@@ -19,6 +19,12 @@ describe('toSpeakable', () => {
     expect(toSpeakable('Use `uv sync` now.')).toBe('Use uv sync now.')
   })
 
+  test('says the name HANIEL as a word, not letter by letter', () => {
+    expect(toSpeakable('I am HANIEL, your assistant.')).toBe('I am Haniel, your assistant.')
+    expect(toSpeakable("HANIEL's plan.")).toBe("Haniel's plan.")
+    expect(toSpeakable('**HANIEL**')).toBe('Haniel.')
+  })
+
   test('images become their description', () => {
     expect(toSpeakable('![a glowing sphere](x.png)')).toBe('a glowing sphere.')
   })

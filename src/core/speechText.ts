@@ -11,6 +11,8 @@ export function toSpeakable(markdown: string): string {
   s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
   s = s.replace(/`([^`]+)`/g, '$1')
   s = s.replace(/https?:\/\/\S+/g, 'a link')
+  // in capitals the voice spells the name out letter by letter
+  s = s.replace(/\bHANIEL\b/g, 'Haniel')
 
   const lines = s
     .split('\n')

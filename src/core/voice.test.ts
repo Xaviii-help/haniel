@@ -98,6 +98,8 @@ describe('transcribe', () => {
     expect(url).toBe('/v1/speech/transcribe')
     expect((init.body as FormData).get('file')).toBeInstanceOf(Blob)
     expect(((init.body as FormData).get('file') as File).name).toBe('speech.webm')
+    // the name is a hint so Whisper hears "Haniel", not "Daniels"
+    expect((init.body as FormData).get('hotwords')).toBe('Haniel')
   })
 
   test('server errors become readable messages', async () => {
