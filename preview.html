@@ -13,8 +13,16 @@
       #tl { top: 28px; left: 34px; } #tr { top: 28px; right: 34px; text-align: right; }
       #bl { bottom: 28px; left: 34px; } #br { bottom: 28px; right: 34px; text-align: right; }
       .demo { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; }
-      .demo button { font: 12px 'Cascadia Mono', Consolas, monospace; color: #ffcf7a; background: rgba(40, 20, 0, 0.6);
+      .ctl, .demo button { font: 12px 'Cascadia Mono', Consolas, monospace; color: #ffcf7a; background: rgba(40, 20, 0, 0.6);
                      border: 1px solid rgba(255, 170, 60, 0.5); padding: 4px 10px; cursor: pointer; letter-spacing: 0.06em; }
+      #awaken { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,0.82); z-index: 10;
+                cursor: pointer; transition: opacity 0.8s; font-family: 'Yu Gothic UI', 'Segoe UI', sans-serif; text-align: center; }
+      #awaken.gone { opacity: 0; pointer-events: none; }
+      #awaken .jp { font-size: 46px; letter-spacing: 0.3em; color: #ffd27a; text-shadow: 0 0 18px rgba(255,170,50,0.9); }
+      #awaken .en { margin-top: 10px; font-size: 14px; letter-spacing: 0.5em; color: rgba(255,200,110,0.8); }
+      #awaken .hint { margin-top: 28px; font: 12px 'Cascadia Mono', Consolas, monospace; color: rgba(255,200,110,0.6); animation: blink 1.6s infinite; }
+      @keyframes blink { 50% { opacity: 0.3; } }
+      .corner-ctl { position: fixed; top: 92px; right: 34px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
       .demo button.on { color: #000; background: #ffb547; box-shadow: 0 0 12px rgba(255, 170, 60, 0.8); }
     </style>
   </head>
@@ -23,7 +31,12 @@
     <div class="hud" id="tl">《 ハニエル (Haniel) 》<br />CORE <b id="core">qwen3.5:9b</b><br />STATE <b id="state">IDLE</b></div>
     <div class="hud" id="tr">GPU LOAD (AVG) <b id="gpu">—</b><br />SPEED <b id="speed">—</b><br />POWER <b id="power">—</b></div>
     <div class="hud" id="bl">栄光之王 (Lord of Glory)<br />正義之王 (Lord of Justice)</div>
-    <div class="hud" id="br">PREVIEW BUILD<br />KEYS 1–4</div>
+    <div class="hud" id="br">PREVIEW BUILD<br />KEYS 1–4 · F FULL SCREEN · M MUTE</div>
+    <div class="corner-ctl demo-like">
+      <button id="fs" class="ctl">⛶ Full screen (F)</button>
+      <button id="mute" class="ctl">Sound: on</button>
+    </div>
+    <div id="awaken"><div><div class="jp">ハニエル</div><div class="en">HANIEL · LORD OF GLORY</div><div class="hint">[ click to awaken ]</div></div></div>
     <div class="demo">
       <button data-s="idle" class="on">1 Idle</button>
       <button data-s="thinking">2 Thinking</button>

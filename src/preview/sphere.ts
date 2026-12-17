@@ -1,4 +1,6 @@
 // SPIKE: throwaway preview of the amber "sphere" look. Not tested, not wired to chat.
+import { play, setIntensity, startAudio, toggleMute } from './sound'
+
 type State = 'idle' | 'thinking' | 'skill' | 'answer'
 
 const canvas = document.getElementById('c') as HTMLCanvasElement
@@ -51,6 +53,14 @@ const arcs: Arc[] = Array.from({ length: 46 }, () => ({
   start: rand(0, Math.PI * 2), len: rand(0.15, 1.1), w: rand(0.6, 2.4), speed: rand(-0.25, 0.25),
 }))
 
+// ── Whole-screen dust and side glyph streams ────────────────────────
+const dust = Array.from({ length: 320 }, () => ({ x: Math.random(), y: Math.random(), s: rand(0.5, 1.8), v: rand(0.004, 0.02), ph: rand(0, 6.28) }))
+const STREAM_CHARS = 'ハニエルミカエル栄光之王正義天使守護均衡0123456789ABCDEF'
+const streams = Array.from({ length: 22 }, (_, i) => ({
+  side: i % 2, col: Math.floor(i / 2), offset: rand(0, 1000), speed: rand(18, 46),
+  chars: Array.from({ length: 40 }, () => STREAM_CHARS[Math.floor(rand(0, STREAM_CHARS.length))]),
+}))
+
 // ── Glyphs ─────────────────────────────────────────────────────────
 const RING_TEXT = 'ハニエル (Haniel) ✦ 栄光之王 (Lord of Glory) ✦ ミカエル (Michael) ✦ 正義之王 (Lord of Justice) ✦ '
 const EMBER_CHARS = 'ハニエルミカエル栄光之王正義天使守護均衡'
@@ -65,7 +75,11 @@ const pulses: { r: number; a: number }[] = []
 const stateLabel = document.getElementById('state')!
 
 function setState(s: State) {
+  if (s === state && s !== 'answer' && s !== 'skill') return
   state = s
+  setIntensity({ idle: 0, thinking: 1, skill: 0.8, answer: 0.3 }[s])
+  if (s === 'skill') play('skill')
+  if (s === 'answer') play('answer')
   stateLabel.textContent = { idle: 'IDLE', thinking: 'ANALYSING…', skill: 'SKILL [web_search]', answer: 'ANSWER' }[s]
   document.querySelectorAll<HTMLButtonElement>('.demo button').forEach((b) => b.classList.toggle('on', b.dataset.s === s))
   if (s === 'answer') {
@@ -74,11 +88,34 @@ function setState(s: State) {
   }
   if (s === 'skill') flare = 1
 }
-document.querySelectorAll<HTMLButtonElement>('.demo button').forEach((b) => (b.onclick = () => setState(b.dataset.s as State)))
+document.querySelectorAll<HTMLButtonElement>('.demo button').forEach(
+  (b) => (b.onclick = () => { play('click', 0.6); setState(b.dataset.s as State) }),
+)
+
+function toggleFullscreen() {
+  if (document.fullscreenElement) document.exitFullscreen()
+  else document.documentElement.requestFullscreen().catch(() => {})
+}
+const muteBtn = document.getElementById('mute')!
+muteBtn.onclick = () => { muteBtn.textContent = toggleMute() ? 'Sound: off' : 'Sound: on' }
+document.getElementById('fs')!.onclick = () => { play('click', 0.6); toggleFullscreen() }
+
 addEventListener('keydown', (e) => {
   const map: Record<string, State> = { '1': 'idle', '2': 'thinking', '3': 'skill', '4': 'answer' }
-  if (map[e.key]) setState(map[e.key])
+  if (map[e.key]) { play('click', 0.6); setState(map[e.key]) }
+  if (e.key === 'f' || e.key === 'F') toggleFullscreen()
+  if (e.key === 'm' || e.key === 'M') muteBtn.click()
 })
+
+// Awaken: the first click starts the sound and goes full screen.
+const gate = document.getElementById('awaken')!
+gate.onclick = async () => {
+  gate.classList.add('gone')
+  document.documentElement.requestFullscreen?.().catch(() => {})
+  await startAudio()
+  play('connect')
+  pulses.push({ r: 0.2, a: 1 })
+}
 
 // ── Real vitals (best effort) ───────────────────────────────────────
 async function loadVitals() {
@@ -126,7 +163,7 @@ function frame(now: number) {
   scan = (scan + dt * (0.15 + energy * 0.3)) % 1
 
   const cx = W / 2, cy = H / 2
-  const R = Math.min(W, H) * 0.24
+  const R = Math.min(W * 0.62, H) * 0.3
 
   // fade previous frame → light trails
   ctx.globalCompositeOperation = 'source-over'
@@ -134,6 +171,54 @@ function frame(now: number) {
   ctx.fillRect(0, 0, W, H)
 
   ctx.globalCompositeOperation = 'lighter'
+
+  // dust across the whole screen
+  for (const d of dust) {
+    d.y -= d.v * dt * (1 + energy * 2)
+    if (d.y < 0) { d.y = 1; d.x = Math.random() }
+    const a = 0.15 + 0.35 * Math.sin(now / 900 + d.ph) ** 2
+    ctx.fillStyle = amber(36, 62, a * (0.6 + energy * 0.6))
+    ctx.fillRect(d.x * W, d.y * H, d.s, d.s)
+  }
+
+  // glyph streams down both sides (fill wide screens)
+  const streamFont = 13
+  ctx.font = `${streamFont}px "Yu Gothic UI", "Yu Gothic", Meiryo, monospace`
+  ctx.textAlign = 'center'
+  const sideWidth = Math.max(0, cx - R * 2.25)
+  if (sideWidth > 40) {
+    const cols = Math.min(11, Math.floor(sideWidth / 34))
+    for (const s of streams) {
+      if (s.col >= cols) continue
+      const x = s.side === 0 ? 40 + s.col * 34 : W - 40 - s.col * 34
+      s.offset += dt * s.speed * (1 + energy * 1.5)
+      for (let k = 0; k < s.chars.length; k++) {
+        const y = (k * streamFont * 1.6 - s.offset) % (H + 200)
+        const yy = y < -100 ? y + H + 200 : y
+        const fade = 0.05 + 0.25 * Math.max(0, Math.sin((k / s.chars.length) * Math.PI))
+        ctx.fillStyle = amber(38, 60, fade * (0.6 + energy * 0.5))
+        ctx.fillText(s.chars[k], x, yy)
+      }
+    }
+  }
+
+  // wide orbital bands that reach the screen edges
+  ctx.save()
+  ctx.translate(cx, cy)
+  for (const [k, band] of [[0, 0.16], [1, -0.1]] as const) {
+    ctx.save()
+    ctx.rotate(band)
+    ctx.setLineDash(k === 0 ? [3, 9] : [60, 14, 6, 14])
+    ctx.lineDashOffset = -ringRot * (k === 0 ? 400 : -260)
+    ctx.strokeStyle = amber(34, 58, 0.22 + energy * 0.2)
+    ctx.lineWidth = k === 0 ? 1 : 1.4
+    ctx.beginPath()
+    ctx.ellipse(0, 0, W * 0.47, R * (k === 0 ? 0.42 : 0.28), 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+  ctx.setLineDash([])
+  ctx.restore()
 
   // outer halo
   const halo = ctx.createRadialGradient(cx, cy, R * 0.2, cx, cy, R * 1.9)

@@ -1,0 +1,79 @@
+{
+  "theme": null,
+  "format": "webm",
+  "formats": [
+    "webm",
+    "mp3"
+  ],
+  "sounds": [
+    {
+      "name": "hum",
+      "file": "hum.webm",
+      "files": [
+        "hum.webm",
+        "hum.flac"
+      ],
+      "sound": "space_hum/ship",
+      "dur_s": 12.0,
+      "lufs_max": -30.0,
+      "loop": true,
+      "ok": true
+    },
+    {
+      "name": "skill",
+      "file": "skill.webm",
+      "files": [
+        "skill.webm",
+        "skill.mp3"
+      ],
+      "sound": "gem/sparkle",
+      "dur_s": 1.012,
+      "lufs_max": -14.0,
+      "loop": false,
+      "ok": true,
+      "pitch": "E6"
+    },
+    {
+      "name": "answer",
+      "file": "answer.webm",
+      "files": [
+        "answer.webm",
+        "answer.mp3"
+      ],
+      "sound": "logo/bloom",
+      "dur_s": 1.8,
+      "lufs_max": -14.0,
+      "loop": false,
+      "ok": true,
+      "pitch": "D4"
+    },
+    {
+      "name": "click",
+      "file": "click.webm",
+      "files": [
+        "click.webm",
+        "click.mp3"
+      ],
+      "sound": "toggle/up",
+      "dur_s": 0.349,
+      "lufs_max": -16.0,
+      "loop": false,
+      "ok": true,
+      "pitch": "C6"
+    },
+    {
+      "name": "connect",
+      "file": "connect.webm",
+      "files": [
+        "connect.webm",
+        "connect.mp3"
+      ],
+      "sound": "open/lift",
+      "dur_s": 2.715,
+      "lufs_max": -14.6,
+      "loop": false,
+      "ok": true,
+      "pitch": "G4"
+    }
+  ]
+}
