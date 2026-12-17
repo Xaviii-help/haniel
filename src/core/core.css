@@ -56,6 +56,27 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .modes { position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); display: flex; gap: 8px; z-index: 3; }
 .modes button.on { color: #000; background: #ffb547; box-shadow: 0 0 12px rgba(255, 170, 60, 0.8); }
 
+/* ── volume panel ─────────────────────────────── */
+.vol-panel {
+  margin-top: 6px; padding: 10px 12px; display: grid; gap: 6px; min-width: 250px;
+  border: 1px solid var(--amber-dim); background: rgba(30, 14, 0, 0.45); backdrop-filter: blur(2px);
+  animation: holo-in 0.3s ease-out both;
+}
+.vol-title { font-family: var(--jp); color: var(--gold); text-align: left; }
+.vol-panel label { display: grid; grid-template-columns: 64px 1fr 38px; align-items: center; gap: 8px; text-align: left; }
+.vol-panel output { color: var(--gold-hi); text-align: right; }
+.vol-panel input[type='range'] {
+  -webkit-appearance: none; appearance: none; height: 2px; background: rgba(255, 170, 60, 0.35); outline: none; cursor: pointer;
+}
+.vol-panel input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 12px; height: 12px; border-radius: 50%; background: var(--gold-hi);
+  box-shadow: 0 0 8px rgba(255, 170, 60, 0.9);
+}
+.vol-panel input[type='range']::-moz-range-thumb {
+  width: 12px; height: 12px; border: 0; border-radius: 50%; background: var(--gold-hi); box-shadow: 0 0 8px rgba(255, 170, 60, 0.9);
+}
+.vol-panel input[type='range']:focus-visible { outline: 1px solid var(--gold-hi); outline-offset: 4px; }
+
 /* ── notifications (Great Sage style) ─────────────── */
 .notices {
   position: fixed; top: 22px; left: 50%; transform: translateX(-50%); z-index: 6;

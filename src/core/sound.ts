@@ -1,7 +1,10 @@
 // Synthesized, ethereal sound engine for the HANIEL core.
 // Everything is generated in the browser: soft glassy sine tones, airy noise and a long
 // reverb. No samples, no pitch-shifting (that made the old hum sound like an engine).
+import { loadVolumes, saveVolumes, toGain, type Volumes } from './volume'
+
 type OneShot = 'skill' | 'answer' | 'click' | 'connect'
+type Group = 'music' | 'effects'
 
 let ac: AudioContext | null = null
 let master: GainNode | null = null
@@ -11,6 +14,12 @@ let padGain: GainNode | null = null
 let intensity = 0
 let muted = false
 let shimmerTimer: ReturnType<typeof setTimeout> | undefined
+let volumes: Volumes = loadVolumes()
+// per-group levels, applied on both the dry and the reverb path
+const groupNodes: Record<Group, GainNode[]> = { music: [], effects: [] }
+const groupWet: Partial<Record<Group, GainNode>> = {}
+const groupDry: Partial<Record<Group, GainNode>> = {}
+const masterLevel = () => (muted ? 0 : toGain(volumes.master))
 
 // A-minor-ish "suspended" colour: calm, a little mysterious.
 // high, pure tones a fifth and an octave apart: no low drone, no detuning, so nothing pulses or rumbles
@@ -40,20 +49,20 @@ function noiseBuffer(ctx: AudioContext, seconds: number): AudioBuffer {
 }
 
 /** Output bus for a voice: mostly reverb, a little dry. */
-function bus(wetAmount: number): GainNode {
+function bus(wetAmount: number, group: Group = 'effects'): GainNode {
   const g = ac!.createGain()
   const toWet = ac!.createGain()
   const toDry = ac!.createGain()
   toWet.gain.value = wetAmount
   toDry.gain.value = 1 - wetAmount
-  g.connect(toWet).connect(wet!)
-  g.connect(toDry).connect(dry!)
+  g.connect(toWet).connect(groupWet[group]!)
+  g.connect(toDry).connect(groupDry[group]!)
   return g
 }
 
 /** One soft glass/bell tone: sine + quiet octave partial, fast attack, long ring. */
-function glass(freq: number, when: number, level: number, ring = 2.5, wetAmount = 0.75) {
-  const out = bus(wetAmount)
+function glass(freq: number, when: number, level: number, ring = 2.5, wetAmount = 0.75, group: Group = 'effects') {
+  const out = bus(wetAmount, group)
   const env = ac!.createGain()
   env.gain.setValueAtTime(0, when)
   env.gain.linearRampToValueAtTime(level, when + 0.012)
@@ -106,7 +115,7 @@ function swell(freq: number, when: number, level: number, dur: number) {
 function startPad() {
   padGain = ac!.createGain()
   padGain.gain.value = 0
-  padGain.connect(bus(0.85))
+  padGain.connect(bus(0.85, 'music'))
 
   // pure sine tones that slowly fade in and out on their own long cycles, like distant light
   AMBIENT_NOTES.forEach((f, i) => {
@@ -135,7 +144,7 @@ function shimmerLoop() {
   if (!ac) return
   if (!muted && intensity > 0.05) {
     const f = GLASS_SCALE[Math.floor(Math.random() * GLASS_SCALE.length)] * (Math.random() < 0.3 ? 2 : 1)
-    glass(f, ac.currentTime + 0.01, 0.018 + intensity * 0.02, 1.8, 0.9)
+    glass(f, ac.currentTime + 0.01, 0.018 + intensity * 0.02, 1.8, 0.9, 'music')
   }
   const gap = intensity > 0.05 ? 900 - intensity * 650 : 1200
   shimmerTimer = setTimeout(shimmerLoop, gap * (0.6 + Math.random() * 0.8))
@@ -150,7 +159,7 @@ export async function startAudio(): Promise<void> {
     return // no audio available: the interface works silently
   }
   master = ac.createGain()
-  master.gain.value = 0.9
+  master.gain.value = masterLevel()
   master.connect(ac.destination)
   dry = ac.createGain()
   dry.connect(master)
@@ -159,6 +168,16 @@ export async function startAudio(): Promise<void> {
   wet = ac.createGain()
   wet.gain.value = 0.9
   wet.connect(reverb).connect(master)
+  for (const group of ['music', 'effects'] as const) {
+    const w = ac.createGain()
+    const d = ac.createGain()
+    w.gain.value = d.gain.value = toGain(volumes[group])
+    w.connect(wet)
+    d.connect(dry)
+    groupWet[group] = w
+    groupDry[group] = d
+    groupNodes[group] = [w, d]
+  }
   startPad()
   shimmerLoop()
 }
@@ -198,9 +217,23 @@ export function setIntensity(level: number): void {
 
 export function toggleMute(): boolean {
   muted = !muted
-  if (ac && master) master.gain.setTargetAtTime(muted ? 0 : 0.9, ac.currentTime, 0.15)
+  if (ac && master) master.gain.setTargetAtTime(masterLevel(), ac.currentTime, 0.15)
   return muted
 }
 
 // keep the timer from leaking during hot reloads
 if (import.meta.hot) import.meta.hot.dispose(() => clearTimeout(shimmerTimer))
+
+export function getVolumes(): Volumes {
+  return { ...volumes }
+}
+
+/** Change one level (0..1); takes effect smoothly and is remembered. */
+export function setVolume(kind: keyof Volumes, value: number): void {
+  volumes = { ...volumes, [kind]: Math.min(1, Math.max(0, value)) }
+  saveVolumes(volumes)
+  if (!ac) return
+  const t = ac.currentTime
+  if (kind === 'master') master?.gain.setTargetAtTime(masterLevel(), t, 0.08)
+  else for (const n of groupNodes[kind]) n.gain.setTargetAtTime(toGain(volumes[kind]), t, 0.08)
+}

@@ -23,6 +23,13 @@
       <div class="ctl-row">
         <button type="button" class="ctl" id="fs">⛶ Full screen (F)</button>
         <button type="button" class="ctl" id="mute" aria-pressed="false">Sound: on (M)</button>
+        <button type="button" class="ctl" id="vol-toggle" aria-expanded="false" aria-controls="vol-panel">♪ Volume (V)</button>
+      </div>
+      <div class="vol-panel" id="vol-panel" hidden>
+        <div class="vol-title">《 音量 (Volume) 》</div>
+        <label>MASTER <input type="range" min="0" max="100" step="1" data-vol="master" /> <output></output></label>
+        <label>MUSIC <input type="range" min="0" max="100" step="1" data-vol="music" /> <output></output></label>
+        <label>EFFECTS <input type="range" min="0" max="100" step="1" data-vol="effects" /> <output></output></label>
       </div>
     </section>
 
@@ -32,7 +39,7 @@
     </section>
 
     <section class="hud hud-br" aria-hidden="true">
-      <div>KEYS 1–4 · F · M · ESC</div>
+      <div>KEYS 1–4 · F · M · V · ESC</div>
       <div class="dim">hover the glyphs · click the rings</div>
     </section>
 

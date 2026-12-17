@@ -5,7 +5,8 @@ import { notify } from './notify'
 import { createRadial } from './radial'
 import { SphereScene, type RingId } from './scene'
 import type { Skill } from './skills'
-import { play, setIntensity, startAudio, toggleMute } from './sound'
+import { getVolumes, play, setIntensity, setVolume, startAudio, toggleMute } from './sound'
+import type { Volumes } from './volume'
 import { STATE_PARAMS, type CoreState } from './states'
 import { fetchSystemInfo, runDiagnostics, type SystemInfo } from './systemInfo'
 
@@ -277,6 +278,24 @@ muteBtn.addEventListener('click', () => {
   muteBtn.setAttribute('aria-pressed', String(muted))
 })
 
+// volume panel: three sliders, remembered between visits
+const volPanel = $('vol-panel')
+const volToggle = $('vol-toggle')
+volPanel.querySelectorAll<HTMLInputElement>('input[data-vol]').forEach((input) => {
+  const kind = input.dataset.vol as keyof Volumes
+  const out = input.nextElementSibling as HTMLOutputElement
+  const show = () => { out.textContent = `${input.value}%` }
+  input.value = String(Math.round(getVolumes()[kind] * 100))
+  show()
+  input.addEventListener('input', () => { setVolume(kind, Number(input.value) / 100); show() })
+  input.addEventListener('change', () => play('click', 0.5))
+})
+function toggleVolume() {
+  volPanel.hidden = !volPanel.hidden
+  volToggle.setAttribute('aria-expanded', String(!volPanel.hidden))
+}
+volToggle.addEventListener('click', () => { play('click', 0.5); toggleVolume() })
+
 let typed = ''
 addEventListener('keydown', (e) => {
   if (!booted || e.ctrlKey || e.metaKey || e.altKey) return
@@ -285,10 +304,13 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (radial.isOpen) { radial.close(); setMode('idle') }
     holo.hidden = true
+    volPanel.hidden = true
+    volToggle.setAttribute('aria-expanded', 'false')
     return
   }
   if (e.key === 'f' || e.key === 'F') return toggleFullscreen()
   if (e.key === 'm' || e.key === 'M') return muteBtn.click()
+  if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement)) return toggleVolume()
   if (e.key.length === 1) {
     typed = (typed + e.key.toLowerCase()).slice(-12)
     if (typed.endsWith('ciel')) {
