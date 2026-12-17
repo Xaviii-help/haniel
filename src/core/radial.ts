@@ -35,7 +35,7 @@ export function createRadial(host: HTMLElement, onSelect: (s: Skill) => void, on
     const center = document.createElement('div')
     center.className = 'radial-center'
     center.style.left = `${cx}px`
-    center.style.top = `${cy - 28}px`
+    center.style.top = `${cy - 62}px`
     const describe = (s: Skill | null) => {
       center.replaceChildren()
       const t = document.createElement('div')

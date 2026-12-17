@@ -225,7 +225,13 @@ function touchCore() {
 async function showRing(id: RingId, x: number, y: number) {
   play('click', 0.6)
   scene.pulse(0.35)
+  renderRing(id, x, y)
   await refreshSystem()
+  if (!holo.hidden && holo.dataset.ring === id) renderRing(id, x, y)
+}
+
+function renderRing(id: RingId, x: number, y: number) {
+  holo.dataset.ring = id
   const info = ringInfo(id, sys, windowSeconds())
   holo.replaceChildren()
   const t = document.createElement('div')

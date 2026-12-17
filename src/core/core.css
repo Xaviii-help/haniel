@@ -13,6 +13,7 @@ html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 canvas { display: block; transition: opacity 0.45s ease; }
 body.fs-shift canvas { opacity: 0.15; }
 button { font: inherit; color: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
 .hot { cursor: pointer; }
 
 /* ── HUD text ─────────────────────────────────────── */
@@ -104,8 +105,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .radial-skill:hover, .radial-skill:focus-visible { transform: scale(1.12); border-color: var(--gold-hi); box-shadow: 0 0 18px rgba(255, 180, 60, 0.8); }
 .radial-skill.chosen { animation: activate 1.2s ease-out both; border-color: #fff3cf; }
 .radial-center {
-  position: absolute; width: 240px; margin-left: -120px; text-align: center; pointer-events: none;
-  font: 12px var(--mono); color: var(--amber); text-shadow: var(--glow);
+  position: absolute; width: 260px; margin-left: -130px; padding: 26px 10px; text-align: center; pointer-events: none;
+  font: 12px var(--mono); color: var(--gold-hi); text-shadow: 0 0 4px #000, 0 0 10px rgba(0, 0, 0, 0.9);
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.7) 45%, rgba(0, 0, 0, 0) 72%);
 }
 .radial-center .t { font: 15px var(--jp); color: var(--gold-hi); }
 .radial-center .st { margin-top: 4px; letter-spacing: 0.2em; }
@@ -137,6 +139,9 @@ button { font: inherit; color: inherit; cursor: pointer; }
   100% { box-shadow: 0 0 18px rgba(255, 180, 60, 0.8); }
 }
 
+@media (max-width: 1100px) {
+  .hud-br { display: none; }
+}
 @media (max-width: 700px) {
   .hud-br, .hud-bl { display: none; }
   .modes { bottom: 14px; }
