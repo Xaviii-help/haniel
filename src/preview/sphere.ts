@@ -380,7 +380,7 @@ function frame(now: number) {
   }
   ctx.shadowBlur = 0
 
-  // HUD frame: corner brackets + sweeping scan line
+  // HUD frame: corner brackets + circling radar sweep
   ctx.strokeStyle = amber(34, 55, 0.55)
   ctx.lineWidth = 1.5
   const m = 18, L = 60
@@ -392,12 +392,47 @@ function frame(now: number) {
     ctx.lineTo(x, y + L * sy)
     ctx.stroke()
   }
-  const sy = cy - R * 2.3 + scan * R * 4.6
-  const sg = ctx.createLinearGradient(0, sy - 30, 0, sy + 2)
-  sg.addColorStop(0, 'rgba(0,0,0,0)')
-  sg.addColorStop(1, amber(38, 60, 0.10 + energy * 0.08))
-  ctx.fillStyle = sg
-  ctx.fillRect(cx - R * 2.3, sy - 30, R * 4.6, 32)
+  // radar sweep: a soft beam of light circling the sphere, fading out behind its leading edge
+  const sweepAng = scan * Math.PI * 2 - Math.PI / 2
+  const inner = R * 1.02, outer = R * 2.1
+  const tail = Math.PI * 0.45 // how far the glow trails behind the beam
+  const cg = ctx.createConicGradient(sweepAng - tail, cx, cy)
+  const strength = 0.10 + energy * 0.12
+  cg.addColorStop(0, 'rgba(0,0,0,0)')
+  cg.addColorStop(0.85 * (tail / (Math.PI * 2)), amber(38, 58, strength * 0.6))
+  cg.addColorStop(tail / (Math.PI * 2), amber(42, 70, strength))
+  cg.addColorStop(tail / (Math.PI * 2) + 0.001, 'rgba(0,0,0,0)')
+  cg.addColorStop(1, 'rgba(0,0,0,0)')
+  // draw the beam as thin bands whose brightness rises and falls across its width,
+  // so it has no hard inner or outer edge
+  ctx.save()
+  ctx.globalCompositeOperation = 'lighter'
+  ctx.fillStyle = cg
+  const bands = 14
+  for (let i = 0; i < bands; i++) {
+    const r0 = inner + ((outer - inner) * i) / bands
+    const r1 = inner + ((outer - inner) * (i + 1)) / bands
+    ctx.globalAlpha = Math.sin((Math.PI * (i + 0.5)) / bands)
+    ctx.beginPath()
+    ctx.arc(cx, cy, r1, 0, Math.PI * 2)
+    ctx.arc(cx, cy, r0, 0, Math.PI * 2, true)
+    ctx.fill()
+  }
+  ctx.restore()
+  // the beam's bright leading edge, fading toward both ends
+  const lg = ctx.createLinearGradient(
+    cx + Math.cos(sweepAng) * inner, cy + Math.sin(sweepAng) * inner,
+    cx + Math.cos(sweepAng) * outer, cy + Math.sin(sweepAng) * outer,
+  )
+  lg.addColorStop(0, 'rgba(0,0,0,0)')
+  lg.addColorStop(0.5, amber(44, 75, 0.35 + energy * 0.3))
+  lg.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.strokeStyle = lg
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.moveTo(cx + Math.cos(sweepAng) * inner, cy + Math.sin(sweepAng) * inner)
+  ctx.lineTo(cx + Math.cos(sweepAng) * outer, cy + Math.sin(sweepAng) * outer)
+  ctx.stroke()
 
   requestAnimationFrame(frame)
 }
