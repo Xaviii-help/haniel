@@ -14,6 +14,8 @@ import { connectEvents } from '../lib/events'
 import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
 import { modelStatus, releaseModel, warmUp } from './model'
+import { appBridge, watchVisibility } from './appBridge'
+import { audioContext } from './sound'
 import { Constellation } from './constellation'
 import { fetchGraph, isKnown, learnFacts, mightHoldFacts, parseRemember, readNote, rememberFact, searchMemory, withMemory, type MemoryHit, type MemoryNode } from './memory'
 import type { ChatMessage } from '../lib/conversation'
@@ -329,6 +331,9 @@ addEventListener('keydown', (e) => {
   const keyModes: Record<string, Mode> = { '1': 'idle', '2': 'thinking', '3': 'skill', '4': 'answer' }
   if (keyModes[e.key]) { play('click', 0.6); setMode(keyModes[e.key]); return }
   if (e.key === 'Escape') {
+    // in the desktop app, Esc with nothing open tucks HANIEL away into the tray
+    const anythingOpen = coreState === 'speaking' || recorder.recording || radial.isOpen || !holo.hidden || constellation.isShown || !volPanel.hidden
+    if (!anythingOpen && app) { void app.hide(); return }
     speaker.stop()
     if (recorder.recording) { recorder.cancel(); endListening() }
     if (radial.isOpen) { radial.close(); setMode('idle') }
@@ -402,8 +407,9 @@ gate.addEventListener('click', async () => {
   gate.classList.add('gone')
   booted = true
   notify('Notice', sys.model ? 'Connection to HANIEL established.' : 'HANIEL server unreachable. Display only.', 3600)
-  setInterval(refreshSystem, 5000)
-  setInterval(refreshModel, 5000)
+  // while hidden, only check the server when a reply is on its way
+  setInterval(() => { if (!document.hidden || chat.busy) void refreshSystem() }, 5000)
+  setInterval(() => { if (!document.hidden) void refreshModel() }, 5000)
   refreshMemory()
   connectEvents((ev) => chat.toolEvent(ev))
   updateChatControls()
@@ -806,4 +812,29 @@ async function learnInBackground(answer: string) {
   } finally {
     if (learning === ctrl) learning = null
   }
+}
+
+// ── desktop app: no click to awaken, and rest completely while hidden ──
+const app = appBridge()
+let pageHidden = document.hidden
+function restAudio() {
+  // music stops while hidden; a sentence being spoken, or the mic, is allowed to finish first
+  if (pageHidden && coreState !== 'speaking' && !recorder.recording) void audioContext()?.suspend()
+}
+watchVisibility({
+  hidden: () => { pageHidden = true; restAudio() },
+  shown: () => {
+    pageHidden = false
+    void audioContext()?.resume()
+    if (booted) { void refreshSystem(); void refreshModel(); chatText.focus({ preventScroll: true }) }
+  },
+})
+setInterval(restAudio, 2000) // catches the end of a sentence spoken while hidden
+if (app) {
+  document.body.classList.add('in-app')
+  const drag = document.createElement('div')
+  drag.className = 'app-drag'
+  drag.setAttribute('aria-hidden', 'true')
+  document.body.append(drag)
+  requestAnimationFrame(() => gate.click())
 }
