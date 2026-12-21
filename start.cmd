@@ -1,5 +1,5 @@
 @echo off
-rem HANIEL status window: starts the HANIEL server if needed, then the window.
+rem HANIEL: starts the HANIEL server if needed, then opens the amber core.
 setlocal
 cd /d "%~dp0"
 
