@@ -157,11 +157,18 @@ export function autoStop(t: { manual: boolean; started: number; now: number; hea
   return quietAfterSpeech || nothingSaid || elapsed > 30000
 }
 
+/** A mic that sends exactly nothing for 2 s is held by another program or not working (real silence still has noise). */
+export function micDead(t: { started: number; now: number; peak: number }): boolean {
+  return t.now - t.started > 2000 && t.peak === 0
+}
+
 export interface RecordOptions {
   /** hotkey mode: no stopping on silence, only on the second press (60 s safety cap) */
   manual?: boolean
   /** microphone to use; the system default when empty or no longer plugged in */
   deviceId?: string
+  /** called once if the microphone delivers no sound at all (see `micDead`); the recording is left running */
+  onDead?: (micName: string) => void
 }
 
 export class Recorder {
@@ -204,6 +211,9 @@ export class Recorder {
       ctx.createMediaStreamSource(this.stream).connect(analyser) // metering only, never played back
     }
     const started = Date.now()
+    let peak = 0
+    let deadChecked = false
+    const micName = this.stream.getAudioTracks()[0]?.label.replace(/^Default - /, '') || 'your microphone'
     let heard = false
     let lastLoud = started
     let fired = false
@@ -212,6 +222,11 @@ export class Recorder {
       this.level = Math.min(1, r * 6)
       const now = Date.now()
       if (r > 0.02) { heard = true; lastLoud = now }
+      peak = Math.max(peak, r)
+      if (analyser && !deadChecked && now - started > 2000) {
+        deadChecked = true
+        if (micDead({ started, now, peak })) opts.onDead?.(micName)
+      }
       if (!fired && autoStop({ manual: !!opts.manual, started, now, heard, lastLoud })) {
         fired = true
         onSilence()

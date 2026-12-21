@@ -322,7 +322,7 @@ function toggleVolume() {
 const micSelect = $<HTMLSelectElement>('mic-select')
 async function listMics() {
   let mics: MediaDeviceInfo[] = []
-  try { mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default') } catch { /* none listed */ }
+  try { mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications') } catch { /* none listed */ }
   micSelect.replaceChildren(new Option('Microphone: system default', ''))
   mics.forEach((m, i) => micSelect.add(new Option(m.label || `Microphone ${i + 1}`, m.deviceId)))
   micSelect.value = mics.some((m) => m.deviceId === voicePrefs.mic) ? voicePrefs.mic : ''
@@ -615,7 +615,12 @@ function endListening() {
 async function finishListening() {
   const blob = await recorder.stop()
   endListening()
-  if (!blob || blob.size < 1000) return
+  console.info('[haniel] recording finished:', blob?.size ?? 0, 'bytes')
+  if (!blob || blob.size < 1000) {
+    notify('Notice', 'That recording was empty. Try again, Master.', 2600)
+    tellHidden('That recording was empty. Try again.')
+    return
+  }
   setModeButton('thinking')
   setCore('thinking', 'Transcribing speech')
   let text = ''
@@ -637,12 +642,13 @@ async function finishListening() {
 }
 
 async function toggleListening(manual = false) {
+  console.info('[haniel] talk toggle:', recorder.recording ? 'stop' : 'start', manual ? '(hotkey)' : '(button)', 'hidden:', document.hidden)
   if (recorder.recording) return finishListening()
   if (chat.busy) { tellHidden('Still working on your last question.'); return }
   if (!sys.model) { tellHidden('HANIEL’s server is not ready yet.'); return }
   speaker.stop()
   try {
-    await recorder.start(() => { finishListening() }, { manual, deviceId: voicePrefs.mic })
+    await recorder.start(() => { finishListening() }, { manual, deviceId: voicePrefs.mic, onDead: micSilent })
   } catch {
     notify('Warning', 'Microphone unavailable. Allow microphone access for this page and try again.', 5000)
     tellHidden('Microphone unavailable.')
@@ -855,7 +861,7 @@ if (app) {
   drag.className = 'app-drag'
   drag.setAttribute('aria-hidden', 'true')
   document.body.append(drag)
-  requestAnimationFrame(() => gate.click())
+  setTimeout(() => gate.click(), 0) // not an animation frame: a hidden window gets none, and would never boot
 }
 
 // ── voice hotkeys (desktop app): talk to HANIEL without showing the window ──
@@ -873,4 +879,15 @@ if (app) {
   app.onVoiceToggle(() => { if (booted) void toggleListening(true).finally(() => app.setState(coreState)); else void app.setState(coreState) })
   app.onCancel(() => cancelAll())
   app.onStopSpeech(() => speaker.stop())
+}
+
+/** The mic sends nothing at all: stop, and say which mic and where to pick another. */
+function micSilent(name: string) {
+  console.info('[haniel] microphone silent:', name)
+  if (!recorder.recording) return
+  recorder.cancel()
+  endListening()
+  const text = `${name} isn't sending any sound (another program may be holding it). Pick another microphone in ♪ Volume → Microphone.`
+  notify('Warning', text, 8000)
+  tellHidden(text)
 }

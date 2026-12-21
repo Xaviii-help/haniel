@@ -3,6 +3,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import type { Server } from 'node:http'
 import { join, resolve } from 'node:path'
 import { openVault } from '../server/vaultPlugin.ts'
+import { sameOrigin } from './permissions.ts'
 import { orbPng, trayLook, type TrayLook } from './icon.ts'
 import { ensureServer, loginArgs, stopServer } from './launcher.ts'
 import { createLocalServer } from './localServer.ts'
@@ -210,7 +211,8 @@ if (!app.requestSingleInstanceLock()) {
       const audioOnly = permission === 'media' && 'mediaTypes' in details && (details.mediaTypes ?? []).every((t) => t === 'audio')
       callback(ours && audioOnly)
     })
-    session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permission === 'media' && origin === ORIGIN)
+    // the check (not the request) is what lets the page see microphone names in the picker
+    session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permission === 'media' && sameOrigin(origin, ORIGIN))
 
     ipcMain.handle('haniel:hide', (e) => { if (fromOurPage(e)) hideWindow() })
     ipcMain.handle('haniel:ready', (e) => {

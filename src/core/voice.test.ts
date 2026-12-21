@@ -124,3 +124,14 @@ test('with the voice hotkey it only stops when Master presses again, or after 60
   expect(autoStop({ ...t, heard: false, now: 20000 })).toBe(false)
   expect(autoStop({ ...t, now: 60500 })).toBe(true)
 })
+
+import { micDead } from './voice'
+
+test('a microphone that delivers exactly nothing for 2 s counts as dead', () => {
+  expect(micDead({ started: 0, now: 2100, peak: 0 })).toBe(true)
+})
+
+test('quiet rooms, early checks and any real signal are not dead', () => {
+  expect(micDead({ started: 0, now: 1500, peak: 0 })).toBe(false) // too early to tell
+  expect(micDead({ started: 0, now: 5000, peak: 0.0006 })).toBe(false) // -64 dB noise floor: a working mic
+})
