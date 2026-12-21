@@ -259,3 +259,7 @@ export function duckMusic(on: boolean): void {
 export function audioContext(): AudioContext | null {
   return ac
 }
+
+export function isMuted(): boolean {
+  return muted
+}

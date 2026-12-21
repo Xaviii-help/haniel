@@ -93,15 +93,21 @@ const meterBuf = new Float32Array(512)
 /** Plays WAV audio through the voice channel (its own volume, meter for the core). */
 export async function webAudioPlay(audio: ArrayBuffer, signal: AbortSignal): Promise<void> {
   const out = voiceOutput()
-  if (!out || signal.aborted) return
+  if (signal.aborted) return
+  if (!out) throw new Error('audio is not started yet; click the page once and try again')
   const buffer = await out.ctx.decodeAudioData(audio.slice(0))
   if (signal.aborted) return
+  // the browser pauses a page's audio after a while in the background: wake it, or speech plays into nothing
+  if (out.ctx.state !== 'running') await out.ctx.resume()
   await new Promise<void>((resolve) => {
     const src = out.ctx.createBufferSource()
     src.buffer = buffer
     src.connect(out.input)
     currentAnalyser = out.analyser
+    // never get stuck "speaking" if the browser drops the end-of-playback event
+    const safety = setTimeout(() => done(), (buffer.duration + 3) * 1000)
     const done = () => {
+      clearTimeout(safety)
       signal.removeEventListener('abort', abort)
       if (currentAnalyser === out.analyser) currentAnalyser = null
       resolve()

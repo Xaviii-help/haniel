@@ -15,7 +15,7 @@ import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
 import { modelStatus, releaseModel, warmUp } from './model'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
-import { duckMusic } from './sound'
+import { duckMusic, isMuted } from './sound'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = $<HTMLCanvasElement>('c')
@@ -440,7 +440,7 @@ function onActivity(a: Activity) {
       clearInterval(elapsedTimer)
       refreshModel()
       respond(chatEl.classList.contains('collapsed') ? a.text.slice(0, 160) + (a.text.length > 160 ? '…' : '') : null)
-      if (voicePrefs.on || replyByVoice) speaker.speak(a.text, voicePrefs.voice)
+      if (voicePrefs.on || replyByVoice) speakAloud(a.text)
       replyByVoice = false
       break
     case 'error':
@@ -546,6 +546,14 @@ const speaker = new Speaker({ synth: httpSynth, play: webAudioPlay }, {
 })
 const recorder = new Recorder()
 
+/** Speak, but say so when nothing would be heard: a silent voice looks exactly like a broken one. */
+function speakAloud(text: string) {
+  const v = getVolumes()
+  if (isMuted()) notify('Warning', 'Sound is muted, so HANIEL’s voice is silent. Press M to unmute.', 4200)
+  else if (v.voice === 0 || v.master === 0) notify('Warning', 'Voice volume is at 0. Raise it in ♪ Volume (V).', 4200)
+  speaker.speak(text, voicePrefs.voice)
+}
+
 function renderVoiceToggle() {
   chatVoice.setAttribute('aria-pressed', String(voicePrefs.on))
   chatVoice.textContent = voicePrefs.on ? '🔊 Voice' : '🔈 Voice'
@@ -566,7 +574,7 @@ voiceSelect.addEventListener('change', () => {
   saveVoicePrefs()
 })
 $('voice-test').addEventListener('click', () => {
-  speaker.speak('Notice. Analysis complete, Master. This is the voice I will use.', voicePrefs.voice)
+  speakAloud('Notice. Analysis complete, Master. This is the voice I will use.')
 })
 
 function endListening() {
