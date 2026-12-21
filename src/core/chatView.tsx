@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MessageBox } from '../components/MessageBox'
+import { MessageBox } from './MessageBox'
 import type { LogEntry } from '../lib/conversation'
 
-function Transcript({ log, elapsed }: { log: LogEntry[]; elapsed: number }) {
+export function Transcript({ log, elapsed }: { log: LogEntry[]; elapsed: number }) {
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [log.length])
   if (!log.length) {
