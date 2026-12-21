@@ -3,7 +3,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import type { Server } from 'node:http'
 import { join, resolve } from 'node:path'
 import { openVault } from '../server/vaultPlugin.ts'
-import { orbPng } from './icon.ts'
+import { orbPng, trayLook, type TrayLook } from './icon.ts'
 import { ensureServer, loginArgs, stopServer } from './launcher.ts'
 import { createLocalServer } from './localServer.ts'
 import { loadSettings, saveSettings, type Settings } from './settings.ts'
@@ -23,6 +23,10 @@ let settingsFile = ''
 let startedServer = false
 let quitting = false
 let localServer: Server | null = null
+let showOnReady = true
+let pageReady = false
+let pending: string[] = [] // hotkey actions waiting for the page to finish booting
+let look: TrayLook = 'idle'
 const vault = openVault()
 
 // sounds and speech may start without a click: the app is summoned on purpose
@@ -63,13 +67,41 @@ function createWindow(): BrowserWindow {
     return { action: 'deny' }
   })
   w.on('close', (e) => { if (!quitting) { e.preventDefault(); hideWindow() } })
-  w.once('ready-to-show', () => showWindow())
+  w.once('ready-to-show', () => { if (showOnReady) showWindow() })
   void w.loadURL(ORIGIN + '/')
   return w
 }
 
+/** Creates the window if needed. The voice hotkey creates it hidden: HANIEL listens without appearing. */
+function ensureWindow(show: boolean) {
+  if (win) return
+  showOnReady = show
+  pageReady = false
+  win = createWindow()
+}
+
+/** Sends a hotkey action to the page, or queues it until the page has booted. */
+function toPage(channel: string) {
+  ensureWindow(false)
+  if (pageReady) win!.webContents.send(channel)
+  else pending.push(channel)
+}
+
+/** Wakes the (possibly hidden) window before the mic starts: a throttled window records 0 bytes. */
+function voiceToggle() {
+  toPage('haniel:voice-toggle')
+  win?.webContents.setBackgroundThrottling(false)
+}
+
+function setLook(next: TrayLook, tip: string) {
+  tray?.setToolTip(tip)
+  if (next === look) return
+  look = next
+  tray?.setImage(nativeImage.createFromBuffer(orbPng(32, next)))
+}
+
 function showWindow() {
-  if (!win) { win = createWindow(); return } // shows itself once loaded
+  if (!win) { ensureWindow(true); return } // shows itself once loaded
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
@@ -112,6 +144,7 @@ function buildTray() {
   tray.on('click', () => toggleWindow())
   const menu = () => Menu.buildFromTemplate([
     { label: `Show HANIEL\t${settings.showHotkey}`, click: () => showWindow() },
+    { label: `Talk to HANIEL\t${settings.voiceHotkey}`, click: voiceToggle },
     { label: 'Release GPU', click: () => void releaseGpu() },
     { type: 'separator' },
     {
@@ -126,13 +159,20 @@ function buildTray() {
   tray.setContextMenu(menu())
 }
 
-function registerHotkey() {
+function registerHotkeys() {
   globalShortcut.unregisterAll()
-  const ok = globalShortcut.register(settings.showHotkey, toggleWindow)
-  if (!ok) {
+  const keys: [keyof Settings, string, () => void][] = [
+    ['showHotkey', settings.showHotkey, toggleWindow],
+    ['voiceHotkey', settings.voiceHotkey, voiceToggle],
+    ['cancelHotkey', settings.cancelHotkey, () => { if (win) toPage('haniel:cancel') }],
+    ['stopSpeechHotkey', settings.stopSpeechHotkey, () => { if (win) toPage('haniel:stop-speech') }],
+  ]
+  // a key another program already owns can't be registered: say which, once
+  const taken = keys.filter(([, key, fn]) => !globalShortcut.register(key, fn)).map(([name, key]) => `${key} (${name})`)
+  if (taken.length) {
     tray?.displayBalloon({
       title: 'HANIEL',
-      content: `${settings.showHotkey} is taken by another program. Change "showHotkey" in the settings file (tray menu).`,
+      content: `Taken by another program: ${taken.join(', ')}. Change them in the settings file (tray menu).`,
       iconType: 'warning',
     })
   }
@@ -173,10 +213,27 @@ if (!app.requestSingleInstanceLock()) {
     session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permission === 'media' && origin === ORIGIN)
 
     ipcMain.handle('haniel:hide', (e) => { if (fromOurPage(e)) hideWindow() })
+    ipcMain.handle('haniel:ready', (e) => {
+      if (!fromOurPage(e)) return
+      pageReady = true
+      for (const ch of pending.splice(0)) win?.webContents.send(ch)
+    })
+    ipcMain.handle('haniel:state', (e, state: unknown) => {
+      const t = fromOurPage(e) ? trayLook(state) : null
+      if (!t) return
+      setLook(t.look, t.tip)
+      win?.webContents.setBackgroundThrottling(!t.awake)
+    })
+    // a short message from HANIEL while its window is out of sight (e.g. "I didn't catch that")
+    ipcMain.handle('haniel:notice', (e, text: unknown) => {
+      if (!fromOurPage(e) || typeof text !== 'string' || !text.trim()) return
+      if (win?.isVisible() && win.isFocused()) return
+      tray?.displayBalloon({ title: 'HANIEL', content: text.slice(0, 200), iconType: 'none' })
+    })
 
     buildTray()
     applyLoginItem()
-    registerHotkey()
+    registerHotkeys()
 
     if (STARTUP) {
       // at login: tray only, then the server after a pause so Windows finishes starting first

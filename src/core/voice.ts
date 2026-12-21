@@ -148,6 +148,22 @@ export async function transcribe(audio: Blob): Promise<string> {
  * Records from the microphone until stopped, or until the speaker has been quiet for a moment.
  * Not unit-tested: it is a thin layer over browser media APIs.
  */
+/** Whether a recording should end on its own. Manual (hotkey) recordings wait for the second press. */
+export function autoStop(t: { manual: boolean; started: number; now: number; heard: boolean; lastLoud: number }): boolean {
+  const elapsed = t.now - t.started
+  if (t.manual) return elapsed > 60000
+  const quietAfterSpeech = t.heard && t.now - t.lastLoud > 1400
+  const nothingSaid = !t.heard && elapsed > 8000
+  return quietAfterSpeech || nothingSaid || elapsed > 30000
+}
+
+export interface RecordOptions {
+  /** hotkey mode: no stopping on silence, only on the second press (60 s safety cap) */
+  manual?: boolean
+  /** microphone to use; the system default when empty or no longer plugged in */
+  deviceId?: string
+}
+
 export class Recorder {
   recording = false
   level = 0
@@ -157,12 +173,18 @@ export class Recorder {
   private timer: ReturnType<typeof setInterval> | undefined
   private finished: Promise<Blob> | null = null
 
-  /** `onSilence` fires once when the user stops talking, or says nothing for 8 seconds. */
-  async start(onSilence: () => void): Promise<void> {
+  /** `onSilence` fires once when the recording should end on its own (see `autoStop`). */
+  async start(onSilence: () => void, opts: RecordOptions = {}): Promise<void> {
     if (this.recording) return
-    this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
-    })
+    const audio = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({
+        audio: opts.deviceId ? { ...audio, deviceId: { exact: opts.deviceId } } : audio,
+      })
+    } catch (err) {
+      if (!opts.deviceId) throw err
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio }) // chosen mic unplugged: use the default
+    }
     const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus') ? 'audio/webm;codecs=opus' : ''
     const rec = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined)
     this.rec = rec
@@ -175,6 +197,7 @@ export class Recorder {
     this.recording = true
 
     const ctx = audioContext()
+    if (ctx && ctx.state !== 'running') void ctx.resume() // metering needs a running context, even while hidden
     const analyser = ctx?.createAnalyser()
     if (ctx && analyser) {
       analyser.fftSize = 512
@@ -189,9 +212,7 @@ export class Recorder {
       this.level = Math.min(1, r * 6)
       const now = Date.now()
       if (r > 0.02) { heard = true; lastLoud = now }
-      const quietAfterSpeech = heard && now - lastLoud > 1400
-      const nothingSaid = !heard && now - started > 8000
-      if (!fired && (quietAfterSpeech || nothingSaid || now - started > 30000)) {
+      if (!fired && autoStop({ manual: !!opts.manual, started, now, heard, lastLoud })) {
         fired = true
         onSilence()
       }

@@ -107,3 +107,20 @@ describe('transcribe', () => {
     await expect(transcribe(new Blob(['x']))).rejects.toThrow('Speech backend not configured')
   })
 })
+
+import { autoStop } from './voice'
+
+test('in tap-to-talk mode the recording stops itself after a pause or when nothing is said', () => {
+  const t = { manual: false, started: 0, heard: true, lastLoud: 1000 }
+  expect(autoStop({ ...t, now: 2000 })).toBe(false)
+  expect(autoStop({ ...t, now: 2500 })).toBe(true) // 1.5 s quiet after speech
+  expect(autoStop({ ...t, heard: false, now: 8500 })).toBe(true) // nothing said for 8 s
+  expect(autoStop({ ...t, now: 30500, lastLoud: 30400 })).toBe(true) // 30 s cap
+})
+
+test('with the voice hotkey it only stops when Master presses again, or after 60 s as a safety net', () => {
+  const t = { manual: true, started: 0, heard: true, lastLoud: 1000 }
+  expect(autoStop({ ...t, now: 9000 })).toBe(false) // long pause: keeps listening
+  expect(autoStop({ ...t, heard: false, now: 20000 })).toBe(false)
+  expect(autoStop({ ...t, now: 60500 })).toBe(true)
+})

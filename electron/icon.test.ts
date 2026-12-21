@@ -32,3 +32,40 @@ test('the Windows icon wraps the orb PNG in an .ico container', () => {
   expect([...ico.subarray(offset, offset + 4)]).toEqual([137, 80, 78, 71])
   expect(ico.length).toBe(offset + size)
 })
+
+import { trayLook } from './icon.ts'
+
+function pixel(png: Buffer, size: number, x: number, y: number) {
+  const idat = png.indexOf('IDAT')
+  const raw = inflateSync(png.subarray(idat + 4, idat + 4 + png.readUInt32BE(idat - 4)))
+  const at = y * (size * 4 + 1) + 1 + x * 4
+  return [...raw.subarray(at, at + 4)]
+}
+
+test('while listening the tray orb carries a red recording dot in its lower-right corner', () => {
+  const plain = pixel(orbPng(32), 32, 26, 26)
+  const rec = pixel(orbPng(32, 'listening'), 32, 26, 26)
+  expect(rec[0]).toBeGreaterThan(200) // red
+  expect(rec[1]).toBeLessThan(90)
+  expect(rec[3]).toBe(255)
+  expect(rec).not.toEqual(plain)
+})
+
+test('page states map to a tray look and tooltip; anything unknown is ignored', () => {
+  expect(trayLook('listening')).toMatchObject({ look: 'listening', tip: 'HANIEL · listening' })
+  expect(trayLook('thinking')).toMatchObject({ look: 'busy', tip: 'HANIEL · thinking' })
+  expect(trayLook('processing')).toMatchObject({ look: 'busy', tip: 'HANIEL · working' })
+  expect(trayLook('speaking')).toMatchObject({ look: 'busy', tip: 'HANIEL · speaking' })
+  expect(trayLook('idle')).toMatchObject({ look: 'idle', tip: 'HANIEL' })
+  expect(trayLook('responding')).toMatchObject({ look: 'idle', tip: 'HANIEL' })
+  expect(trayLook('<script>')).toBeNull()
+  expect(trayLook(42)).toBeNull()
+})
+
+test('the hidden window stays fully awake only while HANIEL is active, so hidden recording and speech work', () => {
+  expect(trayLook('listening')!.awake).toBe(true)
+  expect(trayLook('thinking')!.awake).toBe(true)
+  expect(trayLook('speaking')!.awake).toBe(true)
+  expect(trayLook('idle')!.awake).toBe(false)
+  expect(trayLook('responding')!.awake).toBe(false)
+})

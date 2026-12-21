@@ -5,6 +5,12 @@ export interface HanielApp {
   hide: () => Promise<void>
   onShown: (cb: () => void) => void
   onHidden: (cb: () => void) => void
+  ready: () => Promise<void>
+  setState: (state: string) => Promise<void>
+  notice: (text: string) => Promise<void>
+  onVoiceToggle: (cb: () => void) => void
+  onCancel: (cb: () => void) => void
+  onStopSpeech: (cb: () => void) => void
 }
 
 /** The desktop app's bridge, or null when HANIEL runs in a normal browser tab. */

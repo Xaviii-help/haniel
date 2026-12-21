@@ -20,8 +20,27 @@ function chunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([len, td, crc])
 }
 
-/** PNG (RGBA) of a gold orb: white-hot centre, amber body, soft glow, thin ring, transparent outside. */
-export function orbPng(size: number): Buffer {
+export type TrayLook = 'idle' | 'busy' | 'listening'
+
+/** What the tray shows for a state the page reports; null for anything it doesn't know. */
+/** `awake`: keep the window un-throttled, since a throttled hidden window records nothing. */
+export function trayLook(state: unknown): { look: TrayLook; tip: string; awake: boolean } | null {
+  switch (state) {
+    case 'listening': return { look: 'listening', tip: 'HANIEL · listening', awake: true }
+    case 'thinking': return { look: 'busy', tip: 'HANIEL · thinking', awake: true }
+    case 'processing': return { look: 'busy', tip: 'HANIEL · working', awake: true }
+    case 'speaking': return { look: 'busy', tip: 'HANIEL · speaking', awake: true }
+    case 'idle': case 'responding': return { look: 'idle', tip: 'HANIEL', awake: false }
+    default: return null
+  }
+}
+
+/**
+ * PNG (RGBA) of a gold orb: white-hot centre, amber body, soft glow, thin ring, transparent outside.
+ * "busy" glows brighter; "listening" adds a red recording dot in the lower-right corner.
+ */
+export function orbPng(size: number, look: TrayLook = 'idle'): Buffer {
+  const dotX = size * 0.78, dotY = size * 0.78, dotR = size * 0.2
   const rows: Buffer[] = []
   const c = (size - 1) / 2
   for (let y = 0; y < size; y++) {
@@ -36,6 +55,12 @@ export function orbPng(size: number): Buffer {
         const glow = Math.pow(1 - (d - 0.62) / 0.38, 2)
         r = 255; g = 170; b = 40; a = Math.round(200 * glow)
         if (Math.abs(d - 0.84) < 0.05) { g = 205; b = 90; a = Math.max(a, 220) } // thin ring
+        if (look === 'busy') a = Math.min(255, Math.round(a * 1.6 + 30))
+      }
+      if (look === 'listening') {
+        const dd = Math.hypot(x - dotX, y - dotY)
+        if (dd <= dotR) { r = 235; g = 40; b = 40; a = 255 }
+        else if (dd <= dotR + 1.2) { r = 20; g = 0; b = 0; a = 255 } // dark rim so it reads on any taskbar
       }
       row.set([r, g, b, a], 1 + x * 4)
     }

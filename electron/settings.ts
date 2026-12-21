@@ -4,13 +4,26 @@ import { readFileSync, writeFileSync } from 'node:fs'
 export interface Settings {
   /** Electron accelerator that shows/hides the main window, e.g. "Alt+Space" */
   showHotkey: string
+  /** starts listening, and stops it (then HANIEL answers out loud), even with the window hidden */
+  voiceHotkey: string
+  /** cancels a recording or the request in progress */
+  cancelHotkey: string
+  /** stops HANIEL talking */
+  stopSpeechHotkey: string
   /** start the tray at Windows login */
   startWithWindows: boolean
   /** seconds after login before HANIEL's server is started (keeps login fast) */
   serverDelaySeconds: number
 }
 
-export const DEFAULT_SETTINGS: Settings = { showHotkey: 'Alt+Space', startWithWindows: true, serverDelaySeconds: 60 }
+export const DEFAULT_SETTINGS: Settings = {
+  showHotkey: 'Alt+Space', voiceHotkey: 'Ctrl+Alt+V', cancelHotkey: 'Ctrl+Alt+X', stopSpeechHotkey: 'Ctrl+Alt+S',
+  startWithWindows: true, serverDelaySeconds: 60,
+}
+
+const HOTKEYS = ['showHotkey', 'voiceHotkey', 'cancelHotkey', 'stopSpeechHotkey'] as const
+/** used only when both the chosen key and the default are already taken by another action */
+const SPARE_KEYS = ['Ctrl+Alt+F7', 'Ctrl+Alt+F8', 'Ctrl+Alt+F9', 'Ctrl+Alt+F10']
 
 const MODIFIERS = new Set(['alt', 'shift', 'ctrl', 'control', 'command', 'cmd', 'commandorcontrol', 'cmdorctrl', 'super', 'meta', 'altgr', 'option'])
 
@@ -27,8 +40,15 @@ export function parseSettings(raw: unknown): Settings {
   const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   const delay = typeof o.serverDelaySeconds === 'number' && Number.isFinite(o.serverDelaySeconds) && o.serverDelaySeconds >= 0
     ? Math.min(600, Math.round(o.serverDelaySeconds)) : DEFAULT_SETTINGS.serverDelaySeconds
+  const used = new Set<string>()
+  const keys = {} as Record<(typeof HOTKEYS)[number], string>
+  for (const k of HOTKEYS) {
+    const pick = [o[k], DEFAULT_SETTINGS[k], ...SPARE_KEYS].find((v): v is string => validHotkey(v) && !used.has(v.toLowerCase()))!
+    used.add(pick.toLowerCase())
+    keys[k] = pick
+  }
   return {
-    showHotkey: validHotkey(o.showHotkey) ? o.showHotkey : DEFAULT_SETTINGS.showHotkey,
+    ...keys,
     startWithWindows: typeof o.startWithWindows === 'boolean' ? o.startWithWindows : DEFAULT_SETTINGS.startWithWindows,
     serverDelaySeconds: delay,
   }

@@ -38,6 +38,7 @@ function setCore(s: CoreState, op: string) {
   coreState = s
   operation = op
   scene.setState(s)
+  void appBridge()?.setState(s)
   setIntensity(STATE_PARAMS[s].sound)
   $('id-state').textContent = STATE_PARAMS[s].label
   renderSystem()
@@ -314,7 +315,19 @@ volPanel.querySelectorAll<HTMLInputElement>('input[data-vol]').forEach((input) =
 function toggleVolume() {
   volPanel.hidden = !volPanel.hidden
   volToggle.setAttribute('aria-expanded', String(!volPanel.hidden))
+  if (!volPanel.hidden) void listMics()
 }
+
+// microphones: names are only visible once the page has been allowed to use the mic
+const micSelect = $<HTMLSelectElement>('mic-select')
+async function listMics() {
+  let mics: MediaDeviceInfo[] = []
+  try { mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default') } catch { /* none listed */ }
+  micSelect.replaceChildren(new Option('Microphone: system default', ''))
+  mics.forEach((m, i) => micSelect.add(new Option(m.label || `Microphone ${i + 1}`, m.deviceId)))
+  micSelect.value = mics.some((m) => m.deviceId === voicePrefs.mic) ? voicePrefs.mic : ''
+}
+micSelect.addEventListener('change', () => { voicePrefs.mic = micSelect.value; saveVoicePrefs() })
 volToggle.addEventListener('click', () => { play('click', 0.5); toggleVolume() })
 
 let typed = ''
@@ -406,6 +419,7 @@ gate.addEventListener('click', async () => {
   scene.pulse(1)
   gate.classList.add('gone')
   booted = true
+  void appBridge()?.ready()
   notify('Notice', sys.model ? 'Connection to HANIEL established.' : 'HANIEL server unreachable. Display only.', 3600)
   // while hidden, only check the server when a reply is on its way
   setInterval(() => { if (!document.hidden || chat.busy) void refreshSystem() }, 5000)
@@ -460,6 +474,8 @@ function onActivity(a: Activity) {
     case 'error':
       clearInterval(elapsedTimer)
       respond(a.text, 'Warning')
+      tellHidden(a.text)
+      replyByVoice = false
       break
   }
   updateChatControls()
@@ -530,12 +546,12 @@ updateChatControls()
 // ── voice: talk to HANIEL (Whisper) and hear it answer (Kokoro), both on this PC ──
 const VOICE_KEY = 'haniel-voice-v1'
 const VOICES = ['bf_emma', 'bf_isabella', 'af_heart', 'af_bella', 'bm_george']
-const voicePrefs: { on: boolean; voice: string } = (() => {
+const voicePrefs: { on: boolean; voice: string; mic: string } = (() => {
   try {
     const v = JSON.parse(localStorage.getItem(VOICE_KEY) ?? '{}')
-    return { on: v.on === true, voice: VOICES.includes(v.voice) ? v.voice : 'bf_emma' }
+    return { on: v.on === true, voice: VOICES.includes(v.voice) ? v.voice : 'bf_emma', mic: typeof v.mic === 'string' ? v.mic : '' }
   } catch {
-    return { on: false, voice: 'bf_emma' }
+    return { on: false, voice: 'bf_emma', mic: '' }
   }
 })()
 const saveVoicePrefs = () => { try { localStorage.setItem(VOICE_KEY, JSON.stringify(voicePrefs)) } catch { /* not remembered */ } }
@@ -611,6 +627,7 @@ async function finishListening() {
   if (!text) {
     if (coreState === 'thinking' && !chat.busy) { setModeButton('idle'); setCore('idle', 'Standing by') }
     notify('Notice', 'I did not catch that, Master.', 2600)
+    tellHidden('I did not catch that.')
     return
   }
   chatText.value = text
@@ -619,14 +636,16 @@ async function finishListening() {
   submit(true)
 }
 
-async function toggleListening() {
+async function toggleListening(manual = false) {
   if (recorder.recording) return finishListening()
-  if (chat.busy || !sys.model) return
+  if (chat.busy) { tellHidden('Still working on your last question.'); return }
+  if (!sys.model) { tellHidden('HANIEL’s server is not ready yet.'); return }
   speaker.stop()
   try {
-    await recorder.start(() => { finishListening() })
+    await recorder.start(() => { finishListening() }, { manual, deviceId: voicePrefs.mic })
   } catch {
     notify('Warning', 'Microphone unavailable. Allow microphone access for this page and try again.', 5000)
+    tellHidden('Microphone unavailable.')
     return
   }
   play('click', 0.5)
@@ -837,4 +856,21 @@ if (app) {
   drag.setAttribute('aria-hidden', 'true')
   document.body.append(drag)
   requestAnimationFrame(() => gate.click())
+}
+
+// ── voice hotkeys (desktop app): talk to HANIEL without showing the window ──
+/** While the window is out of sight, short messages go to the tray instead. */
+function tellHidden(text: string) {
+  if (pageHidden) void appBridge()?.notice(text)
+}
+function cancelAll() {
+  if (recorder.recording) { recorder.cancel(); endListening(); tellHidden('Cancelled.'); return }
+  speaker.stop()
+  if (chat.busy) { chat.cancel(); tellHidden('Cancelled.') }
+}
+if (app) {
+  // report the state afterwards, so a refused press never leaves the hidden window awake
+  app.onVoiceToggle(() => { if (booted) void toggleListening(true).finally(() => app.setState(coreState)); else void app.setState(coreState) })
+  app.onCancel(() => cancelAll())
+  app.onStopSpeech(() => speaker.stop())
 }
