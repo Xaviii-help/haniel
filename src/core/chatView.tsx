@@ -5,7 +5,7 @@ import type { LogEntry } from '../lib/conversation'
 
 export function Transcript({ log, elapsed }: { log: LogEntry[]; elapsed: number }) {
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => end.current?.scrollIntoView({ block: 'end' }), [log.length])
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [log.length])
   if (!log.length) {
     return <p className="chat-empty">《 Speak, Master. HANIEL is listening. 》</p>
   }

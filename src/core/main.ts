@@ -14,6 +14,9 @@ import { connectEvents } from '../lib/events'
 import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
 import { modelStatus, releaseModel, warmUp } from './model'
+import { Constellation } from './constellation'
+import { fetchGraph, parseRemember, readNote, rememberFact, searchMemory, withMemory, type MemoryHit, type MemoryNode } from './memory'
+import type { ChatMessage } from '../lib/conversation'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
 import { duckMusic, isMuted } from './sound'
 
@@ -248,6 +251,7 @@ async function showRing(id: RingId, x: number, y: number) {
 
 function renderRing(id: RingId, x: number, y: number) {
   holo.dataset.ring = id
+  holo.classList.remove('note')
   const info = ringInfo(id, sys, windowSeconds())
   holo.replaceChildren()
   const t = document.createElement('div')
@@ -329,10 +333,12 @@ addEventListener('keydown', (e) => {
     if (recorder.recording) { recorder.cancel(); endListening() }
     if (radial.isOpen) { radial.close(); setMode('idle') }
     holo.hidden = true
+    if (constellation.isShown) toggleMemory()
     volPanel.hidden = true
     volToggle.setAttribute('aria-expanded', 'false')
     return
   }
+  if (e.key === 'n' || e.key === 'N') return toggleMemory()
   if (e.key === 'f' || e.key === 'F') return toggleFullscreen()
   if (e.key === 'm' || e.key === 'M') return muteBtn.click()
   if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement)) return toggleVolume()
@@ -398,6 +404,7 @@ gate.addEventListener('click', async () => {
   notify('Notice', sys.model ? 'Connection to HANIEL established.' : 'HANIEL server unreachable. Display only.', 3600)
   setInterval(refreshSystem, 5000)
   setInterval(refreshModel, 5000)
+  refreshMemory()
   connectEvents((ev) => chat.toolEvent(ev))
   updateChatControls()
   chatText.focus({ preventScroll: true })
@@ -453,7 +460,7 @@ function onActivity(a: Activity) {
 
 const elapsed = () => (chat.busy ? Math.floor((Date.now() - chat.startedAt) / 1000) : 0)
 
-const chat = new ChatSession({ sendChat, streamResearch, storage: localStorage }, onActivity, (log) => {
+const chat = new ChatSession({ sendChat: sendChatWithMemory, streamResearch, storage: localStorage }, onActivity, (log) => {
   renderTranscript(log, elapsed())
   updateChatControls()
 })
@@ -692,3 +699,80 @@ modelBtn.addEventListener('click', async () => {
     refreshModel()
   }
 })
+
+// ── memory: the Obsidian vault, recalled before each message and drawn as a constellation ──
+const memoryBtn = $<HTMLButtonElement>('memory-toggle')
+const constellation = new Constellation($<HTMLCanvasElement>('memory-canvas'), () => scene.center, { onSelect: openNote })
+
+async function refreshMemory() {
+  const g = await fetchGraph()
+  if (!g) return
+  constellation.setGraph(g)
+  memoryBtn.textContent = `✧ Memory · ${g.nodes.length} (N)`
+}
+
+function toggleMemory() {
+  const on = !constellation.isShown
+  if (on) refreshMemory()
+  constellation.show(on)
+  memoryBtn.setAttribute('aria-pressed', String(on))
+  memoryBtn.classList.toggle('on', on)
+  if (!on && holo.classList.contains('note')) holo.hidden = true
+  play('click', 0.5)
+}
+memoryBtn.addEventListener('click', toggleMemory)
+
+async function openNote(node: MemoryNode, x: number, y: number) {
+  play('click', 0.5)
+  const text = (await readNote(node.id)) ?? '(this note could not be read)'
+  const body = text.replace(/^---\n[\s\S]*?\n---\n?/, '').trim()
+  holo.dataset.ring = ''
+  holo.classList.add('note')
+  holo.replaceChildren()
+  const close = document.createElement('button')
+  close.className = 'close'
+  close.textContent = '×'
+  close.onclick = () => { holo.hidden = true; holo.classList.remove('note') }
+  const t = document.createElement('div')
+  t.className = 't'
+  t.textContent = `${node.kind === 'memory' ? '✦ Memory' : '◇ Note'} · ${node.title}`
+  const b = document.createElement('div')
+  b.className = 'note-body'
+  b.textContent = body.length > 1200 ? body.slice(0, 1200) + '…' : body || '(empty)'
+  const p = document.createElement('div')
+  p.className = 'note-path'
+  p.textContent = `HANIEL Vault / ${node.id}`
+  holo.append(close, t, b, p)
+  holo.hidden = false
+  holo.style.left = `${Math.min(x + 14, innerWidth - 380)}px`
+  holo.style.top = `${Math.min(y + 14, innerHeight - 340)}px`
+}
+
+/** Every chat request goes through here: save "remember …" facts, then recall the notes that match. */
+async function sendChatWithMemory(model: string, messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
+  const last = messages.at(-1)
+  let hits: MemoryHit[] = []
+  let saved: string | null = null
+  if (last?.role === 'user') {
+    const fact = parseRemember(last.content)
+    let savedId = ''
+    if (fact) {
+      const node = await rememberFact(fact)
+      if (node) {
+        saved = fact
+        savedId = node.id
+        await refreshMemory()
+        constellation.light([node.id])
+        notify('Notice', `Memory saved: ${node.title}`, 3200)
+      } else {
+        notify('Warning', 'Could not save that to memory: the vault did not respond.', 3600)
+      }
+    }
+    hits = (await searchMemory(last.content)).filter((h) => h.id !== savedId)
+    if (hits.length) {
+      constellation.light(hits.map((h) => h.id))
+      setCore(coreState, `Recalling: ${hits[0].title}`)
+    }
+  }
+  return sendChat(model, withMemory(messages, hits, saved), signal)
+}

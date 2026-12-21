@@ -60,6 +60,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #model-line b { margin-left: 4px; }
 .ctl:disabled { opacity: 0.45; cursor: default; box-shadow: none; }
 
+.memory-canvas { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+.holo.note { max-width: 360px; }
+.holo .note-body { white-space: pre-wrap; max-height: 260px; overflow: auto; font: 12px/1.55 var(--mono); color: var(--amber); margin: 4px 0 6px; }
+.holo .note-path { font-size: 10px; opacity: 0.6; }
+
 /* ── volume panel ─────────────────────────────── */
 .vol-panel {
   margin-top: 6px; padding: 10px 12px; display: grid; gap: 6px; min-width: 250px;

@@ -45,3 +45,15 @@ test('images in answers are never loaded; their description is shown instead', (
   expect(container.querySelector('img')).toBeNull()
   expect(screen.getByText('[image: secret chart]')).toBeInTheDocument()
 })
+
+test('clearing the chat does not crash in browsers where scrolling returns a promise', () => {
+  const original = Element.prototype.scrollIntoView
+  Element.prototype.scrollIntoView = (() => Promise.resolve()) as unknown as typeof original
+  try {
+    const { rerender, unmount } = render(<Transcript log={[makeEntry('user', 'hi')]} elapsed={0} />)
+    expect(() => rerender(<Transcript log={[]} elapsed={0} />)).not.toThrow()
+    expect(() => unmount()).not.toThrow()
+  } finally {
+    Element.prototype.scrollIntoView = original
+  }
+})
