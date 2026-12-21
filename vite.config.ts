@@ -16,6 +16,8 @@ export default defineConfig({
       '/v1': API,
       '/api': API,
       '/health': API,
+      // Ollama itself: model load status, and releasing the graphics card for games.
+      '/ollama': { target: 'http://127.0.0.1:11434', rewrite: (path) => path.replace(/^\/ollama/, '') },
     },
   },
   test: {

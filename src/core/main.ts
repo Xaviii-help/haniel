@@ -13,6 +13,7 @@ import { sendChat, streamResearch } from '../lib/api'
 import { connectEvents } from '../lib/events'
 import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
+import { modelStatus, releaseModel, warmUp } from './model'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
 import { duckMusic } from './sound'
 
@@ -383,6 +384,7 @@ gate.addEventListener('click', async () => {
   await refreshSystem()
   await wait(250)
   bootLine(`Core model: ${sys.model ?? 'unavailable'}`, !!sys.model)
+  warmModel() // start loading it into graphics memory now, while you get ready to ask
   await wait(250)
   bootLine(`Memory: ${sys.memory}`)
   await wait(300)
@@ -395,6 +397,7 @@ gate.addEventListener('click', async () => {
   booted = true
   notify('Notice', sys.model ? 'Connection to HANIEL established.' : 'HANIEL server unreachable. Display only.', 3600)
   setInterval(refreshSystem, 5000)
+  setInterval(refreshModel, 5000)
   connectEvents((ev) => chat.toolEvent(ev))
   updateChatControls()
   chatText.focus({ preventScroll: true })
@@ -420,6 +423,7 @@ function onActivity(a: Activity) {
       clearTimeout(answerTimer)
       setModeButton('thinking')
       setCore('thinking', deepResearch ? 'Deep Research' : 'Analysing input')
+      if (modelState === 'released') setModelState('loading') // the question loads it again
       elapsedTimer = setInterval(() => renderTranscript(chat.log, elapsed()), 1000)
       break
     case 'tool':
@@ -434,6 +438,7 @@ function onActivity(a: Activity) {
       break
     case 'answer':
       clearInterval(elapsedTimer)
+      refreshModel()
       respond(chatEl.classList.contains('collapsed') ? a.text.slice(0, 160) + (a.text.length > 160 ? '…' : '') : null)
       if (voicePrefs.on || replyByVoice) speaker.speak(a.text, voicePrefs.voice)
       replyByVoice = false
@@ -615,3 +620,67 @@ chatMic.addEventListener('click', () => { toggleListening() })
   scene.setAudioLevel(recorder.recording ? recorder.level : voiceLevel())
   requestAnimationFrame(meter)
 })()
+
+// ── the core model in graphics memory: load early, release for games ──
+type ModelState = 'unknown' | 'loading' | 'loaded' | 'released'
+let modelState: ModelState = 'unknown'
+let modelInfo = ''
+let warming: AbortController | null = null
+const modelBtn = $<HTMLButtonElement>('model-btn')
+const modelLine = $('model-line')
+
+function setModelState(state: ModelState, info = modelInfo) {
+  modelState = state
+  modelInfo = info
+  const label = { unknown: '—', loading: 'LOADING…', loaded: 'LOADED', released: 'RELEASED' }[state]
+  modelLine.replaceChildren('MODEL')
+  const b = document.createElement('b')
+  b.textContent = state === 'loaded' && info ? `${label} · ${info}` : label
+  modelLine.append(b)
+  modelBtn.textContent = state === 'released' ? '⚡ Load model' : '⏏ Release GPU'
+  modelBtn.disabled = state === 'unknown' || state === 'loading' || !sys.model
+  modelBtn.title = state === 'released'
+    ? 'Load the core model into graphics memory now'
+    : 'Unload the core model now to free graphics memory for games'
+}
+
+async function refreshModel() {
+  if (!sys.model || warming) return
+  const st = await modelStatus(sys.model)
+  if (!st) return setModelState('unknown')
+  if (st.loaded) setModelState('loaded', `${st.vramGb} GB · ${st.gpuPct}% GPU`)
+  else if (!chat.busy) setModelState('released')
+}
+
+async function warmModel() {
+  if (!sys.model || warming) return
+  const st = await modelStatus(sys.model)
+  if (st?.loaded) return refreshModel()
+  const ctrl = new AbortController()
+  warming = ctrl
+  setModelState('loading')
+  const started = Date.now()
+  const ok = await warmUp(sys.model, ctrl.signal)
+  if (warming !== ctrl) return // released meanwhile
+  warming = null
+  await refreshModel()
+  if (ok && Date.now() - started > 3000) notify('Notice', 'Core model loaded. Ready, Master.', 2600)
+}
+
+modelBtn.addEventListener('click', async () => {
+  if (!sys.model) return
+  play('click', 0.5)
+  if (modelState === 'released') return warmModel()
+  if (chat.busy) return notify('Notice', 'HANIEL is answering. Release the graphics memory once it finishes.', 3200)
+  warming?.abort()
+  warming = null
+  modelBtn.disabled = true
+  const ok = await releaseModel(sys.model)
+  if (ok) {
+    setModelState('released')
+    notify('Notice', 'Graphics memory released. The core model will reload on your next question.', 3600)
+  } else {
+    notify('Warning', 'Could not release the model: Ollama did not respond.', 3600)
+    refreshModel()
+  }
+})
