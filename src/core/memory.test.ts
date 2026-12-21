@@ -53,3 +53,45 @@ test('search and remember talk to the vault service, and failures come back empt
   fetchMock.mockResolvedValueOnce(json({ error: 'nope' }, 500))
   expect(await rememberFact('x')).toBeNull()
 })
+
+import { isKnown, learnFacts, mightHoldFacts, parseFacts } from './memory'
+
+test('only messages about the user are worth learning from', () => {
+  expect(mightHoldFacts("I'm allergic to peanuts")).toBe(true)
+  expect(mightHoldFacts('my sister Ana starts college in May')).toBe(true)
+  expect(mightHoldFacts('I have a test Friday, should I study?')).toBe(true)
+  expect(mightHoldFacts('what is the capital of France?')).toBe(false)
+  expect(mightHoldFacts('hi')).toBe(false)
+  expect(mightHoldFacts('Remember that I like tea')).toBe(false) // saved already by the remember path
+})
+
+test('facts are read from the model reply even with extra words around the list, and junk is dropped', () => {
+  expect(parseFacts('Sure! ["Master is allergic to peanuts", "Master plays Roblox on weekends"] done'))
+    .toEqual(['Master is allergic to peanuts', 'Master plays Roblox on weekends'])
+  expect(parseFacts('[]')).toEqual([])
+  expect(parseFacts('no facts here')).toEqual([])
+  expect(parseFacts('["ok", 5, "", "' + 'x'.repeat(300) + '", "a", "b", "c", "d"]')).toEqual([])
+  expect(parseFacts('["one fact here", "two fact here", "three fact here", "four fact here"]')).toHaveLength(3)
+})
+
+test('a fact already in memory, in nearly the same words, is not saved again', () => {
+  const hits = [{ id: 'HANIEL/x.md', title: 'Master is allergic to peanuts', excerpt: 'Master is allergic to peanuts', score: 9 }]
+  expect(isKnown('Master is allergic to peanuts.', hits)).toBe(true)
+  expect(isKnown('Master has a peanut allergy and is allergic to peanuts', hits)).toBe(true)
+  expect(isKnown('Master plays Roblox on weekends', hits)).toBe(false)
+  expect(isKnown('anything', [{ id: 'Notes.md', title: 'peanuts', excerpt: 'Master is allergic to peanuts', score: 9 }])).toBe(false)
+})
+
+test('learning asks the model directly (not the chatty agent) for a strict list of facts', async () => {
+  fetchMock.mockResolvedValueOnce(json({ message: { content: '["Master is allergic to peanuts"]' } }))
+  expect(await learnFacts('qwen3.5:9b', "I'm allergic to peanuts", 'Noted, I will keep that in mind.')).toEqual(['Master is allergic to peanuts'])
+  const [url, init] = fetchMock.mock.calls[0]
+  expect(url).toBe('/ollama/api/chat')
+  const body = JSON.parse(init.body)
+  expect(body).toMatchObject({ model: 'qwen3.5:9b', stream: false, think: false, format: { type: 'array', items: { type: 'string' } } })
+  expect(body.options.num_ctx).toBe(8192) // same as HANIEL's, so the loaded model is reused, not reloaded
+  expect(body.messages[0].role).toBe('system')
+  expect(body.messages.at(-1).content).toContain("I'm allergic to peanuts")
+  fetchMock.mockRejectedValueOnce(new TypeError('offline'))
+  expect(await learnFacts('m', 'I like tea', 'ok')).toEqual([])
+})

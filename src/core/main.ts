@@ -15,7 +15,7 @@ import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
 import { modelStatus, releaseModel, warmUp } from './model'
 import { Constellation } from './constellation'
-import { fetchGraph, parseRemember, readNote, rememberFact, searchMemory, withMemory, type MemoryHit, type MemoryNode } from './memory'
+import { fetchGraph, isKnown, learnFacts, mightHoldFacts, parseRemember, readNote, rememberFact, searchMemory, withMemory, type MemoryHit, type MemoryNode } from './memory'
 import type { ChatMessage } from '../lib/conversation'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
 import { duckMusic, isMuted } from './sound'
@@ -446,6 +446,7 @@ function onActivity(a: Activity) {
     case 'answer':
       clearInterval(elapsedTimer)
       refreshModel()
+      learnInBackground(a.text)
       respond(chatEl.classList.contains('collapsed') ? a.text.slice(0, 160) + (a.text.length > 160 ? '…' : '') : null)
       if (voicePrefs.on || replyByVoice) speakAloud(a.text)
       replyByVoice = false
@@ -754,6 +755,8 @@ async function sendChatWithMemory(model: string, messages: ChatMessage[], signal
   let hits: MemoryHit[] = []
   let saved: string | null = null
   if (last?.role === 'user') {
+    learning?.abort() // the new question goes first
+    toLearn = mightHoldFacts(last.content) ? last.content : null
     const fact = parseRemember(last.content)
     let savedId = ''
     if (fact) {
@@ -775,4 +778,32 @@ async function sendChatWithMemory(model: string, messages: ChatMessage[], signal
     }
   }
   return sendChat(model, withMemory(messages, hits, saved), signal)
+}
+
+/** After an answer: ask the model, in a separate request, what is worth remembering, and save new facts. */
+let toLearn: string | null = null
+let learning: AbortController | null = null
+async function learnInBackground(answer: string) {
+  const said = toLearn
+  toLearn = null
+  if (!said || !sys.model || learning) return
+  const ctrl = new AbortController()
+  learning = ctrl
+  try {
+    const facts = await learnFacts(sys.model, said, answer, ctrl.signal)
+    const saved: MemoryNode[] = []
+    for (const fact of facts) {
+      if (ctrl.signal.aborted) break
+      if (isKnown(fact, await searchMemory(fact))) continue
+      const node = await rememberFact(fact)
+      if (node) saved.push(node)
+    }
+    if (saved.length) {
+      await refreshMemory()
+      constellation.light(saved.map((n) => n.id))
+      notify('Notice', `Learned: ${saved.map((n) => n.title).join(' · ')}`, 4200)
+    }
+  } finally {
+    if (learning === ctrl) learning = null
+  }
 }
