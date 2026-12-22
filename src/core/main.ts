@@ -19,7 +19,7 @@ import { sourcesOf, Team, type Task } from '../agents/team'
 import { AgentsView } from '../agents/view'
 import { createDeps } from '../agents/work'
 import { IdleRelease } from './idleRelease'
-import { modelStatus, releaseModel, warmUp } from './model'
+import { lightModel, modelStatus, releaseModel, warmUp } from './model'
 import { appBridge, watchVisibility } from './appBridge'
 import { audioContext } from './sound'
 import { Constellation } from './constellation'
@@ -89,7 +89,7 @@ let sys: SystemInfo = {
 }
 
 function renderSystem() {
-  const rows = statusRows(sys, STATE_PARAMS[coreState].label, operation, windowSeconds())
+  const rows = statusRows({ ...sys, model: fullModel }, STATE_PARAMS[coreState].label, operation, windowSeconds())
   const dl = $('sys-rows')
   dl.replaceChildren(
     ...rows.flatMap(([k, v]) => {
@@ -113,12 +113,23 @@ function renderSystem() {
       mini.append(line)
     }
   }
-  $('id-model').textContent = sys.model ?? '—'
+  $('id-model').textContent = fullModel ?? '—'
 }
+
+/** the model with its vision part, for screen questions; `sys.model` is the lighter version of the same model */
+let fullModel: string | null = null
+let light: { of: string; name: string } | null = null
+const modelNames = () => [sys.model, fullModel].filter((m): m is string => !!m)
 
 let serverMisses = 0
 async function refreshSystem() {
-  sys = await fetchSystemInfo()
+  const next = await fetchSystemInfo()
+  if (next.model && light?.of !== next.model) {
+    const name = await lightModel(next.model)
+    light = name ? { of: next.model, name } : null
+  }
+  fullModel = next.model
+  sys = next.model && light ? { ...next, model: light.name } : next
   renderSystem()
   // two missed checks in a row while waiting for a reply: the server is gone
   serverMisses = sys.model ? 0 : serverMisses + 1
@@ -875,33 +886,39 @@ function setModelState(state: ModelState, info = modelInfo) {
 
 async function refreshModel() {
   if (!sys.model || warming) return
-  const st = await modelStatus(sys.model)
+  const st = await modelStatus(modelNames())
   if (!st) return setModelState('unknown')
   if (st.loaded) setModelState('loaded', `${st.vramGb} GB · ${st.gpuPct}% GPU`)
   else if (!chat.busy) setModelState('released')
 }
 
-/** Games get the graphics card back 30 seconds after HANIEL is done (Ollama alone would wait 5 minutes). */
+/** Games get the graphics card back 10 seconds after HANIEL is done (Ollama alone would wait 5 minutes). */
 const idleRelease = new IdleRelease(
-  30,
+  10,
   () => coreState !== 'idle' || team.active || chat.busy || recorder.recording || !!learning || !!warming || !!chatText.value.trim(),
   () => { void releaseIdle() },
 )
 async function releaseIdle() {
-  if (!sys.model || !(await modelStatus(sys.model))?.loaded) return
+  if (!sys.model || !(await modelStatus(modelNames()))?.loaded) return
   if (chat.busy || recorder.recording || warming) return // used again while checking
-  if (await releaseModel(sys.model)) setModelState('released')
+  if (await releaseAll()) setModelState('released')
+}
+
+async function releaseAll(): Promise<boolean> {
+  const done = await Promise.all([...new Set(modelNames())].map(releaseModel))
+  return done.length > 0 && done.every(Boolean)
 }
 
 async function warmModel() {
-  if (!sys.model || warming) return
-  const st = await modelStatus(sys.model)
+  const want = screenShot ? fullModel : sys.model
+  if (!want || warming) return
+  const st = await modelStatus(want)
   if (st?.loaded) { idleRelease.touch(); return refreshModel() }
   const ctrl = new AbortController()
   warming = ctrl
   setModelState('loading')
   const started = Date.now()
-  const ok = await warmUp(sys.model, ctrl.signal)
+  const ok = await warmUp(want, ctrl.signal)
   if (warming !== ctrl) return // released meanwhile
   warming = null
   idleRelease.touch()
@@ -917,7 +934,7 @@ modelBtn.addEventListener('click', async () => {
   warming?.abort()
   warming = null
   modelBtn.disabled = true
-  const ok = await releaseModel(sys.model)
+  const ok = await releaseAll()
   if (ok) {
     setModelState('released')
     notify('Notice', 'Graphics memory released. The core model will reload on your next question.', 3600)
@@ -1008,7 +1025,7 @@ async function sendChatWithMemory(model: string, messages: ChatMessage[], signal
   // simple questions: straight to the model. Live information: the agent, which can search the web.
   const prompt = withMemory(replyByVoice ? asSpoken(messages) : messages, hits, saved)
   // a picture of the screen only ever goes to the model on this PC
-  if (shot) return directChat(model, prompt, signal, await fetchPersona(), shot)
+  if (shot) return directChat(fullModel ?? model, prompt, signal, await fetchPersona(), shot)
   if (routeToAgent(messages)) return sendChat(model, prompt, signal)
   return directChat(model, prompt, signal, await fetchPersona())
 }

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { modelStatus, releaseModel, warmUp } from './model'
+import { lightModel, modelStatus, releaseModel, warmUp } from './model'
 
 const fetchMock = vi.fn()
 vi.stubGlobal('fetch', fetchMock)
@@ -48,4 +48,34 @@ test('release asks Ollama to unload the model immediately', async () => {
   expect(JSON.parse(init.body)).toEqual({ model: 'qwen3.5:9b', keep_alive: 0 })
   fetchMock.mockResolvedValueOnce(json({ error: 'model not found' }, 404))
   expect(await releaseModel('x')).toBe(false)
+})
+
+const SHOW = { modelfile: 'FROM C:\\Users\\A B\\blobs\\sha256-02d45dc1aa\nFROM C:\\Users\\A B\\blobs\\sha256-f836f08f\nTEMPLATE x\nRENDERER qwen3.5\nPARSER qwen3.5\nPARAMETER top_k 20\nPARAMETER temperature 1\nLICENSE """\nFROM here\n"""', capabilities: ['completion', 'vision'] }
+
+test('the light version reuses the same model file, without the vision part, and keeps its settings', async () => {
+  fetchMock.mockResolvedValueOnce(json(SHOW)).mockResolvedValueOnce(json({ models: [{ name: 'qwen3.5:9b' }] })).mockResolvedValueOnce(json({ status: 'success' }))
+  expect(await lightModel('qwen3.5:9b')).toBe('haniel-core:02d45dc1')
+  const [url, init] = fetchMock.mock.calls[2]
+  expect(url).toBe('/ollama/api/create')
+  expect(JSON.parse(init.body)).toEqual({
+    model: 'haniel-core:02d45dc1', stream: false, files: { 'model.gguf': 'sha256:02d45dc1aa' },
+    renderer: 'qwen3.5', parser: 'qwen3.5', parameters: { top_k: 20, temperature: 1 },
+  })
+})
+
+test('an existing light version is reused; without a vision part, or on any problem, the normal model stays', async () => {
+  fetchMock.mockResolvedValueOnce(json(SHOW)).mockResolvedValueOnce(json({ models: [{ name: 'haniel-core:02d45dc1' }] }))
+  expect(await lightModel('m')).toBe('haniel-core:02d45dc1')
+  expect(fetchMock).toHaveBeenCalledTimes(2)
+  fetchMock.mockResolvedValueOnce(json({ ...SHOW, capabilities: ['completion'] }))
+  expect(await lightModel('m')).toBeNull()
+  fetchMock.mockResolvedValueOnce(json(SHOW)).mockResolvedValueOnce(json({ models: [] })).mockResolvedValueOnce(json({ error: 'x' }, 500))
+  expect(await lightModel('m')).toBeNull()
+  fetchMock.mockRejectedValueOnce(new TypeError('offline'))
+  expect(await lightModel('m')).toBeNull()
+})
+
+test('status finds whichever version is loaded', async () => {
+  fetchMock.mockResolvedValue(json({ models: [{ name: 'haniel-core:02d45dc1', size: 5.5e9, size_vram: 5.5e9 }] }))
+  expect(await modelStatus(['haniel-core:02d45dc1', 'qwen3.5:9b'])).toEqual({ loaded: true, vramGb: 5.5, gpuPct: 100 })
 })

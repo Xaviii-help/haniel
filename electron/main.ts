@@ -148,9 +148,12 @@ function toggleWindow() {
 async function unloadModel(): Promise<boolean> {
   try {
     const wait = () => AbortSignal.timeout(5000)
-    const info = await (await fetch(`${API}/v1/info`, { signal: wait() })).json() as { model?: string }
-    if (!info.model) return false
-    return (await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: info.model, keep_alive: 0 }), signal: wait() })).ok
+    const info = await (await fetch(`${API}/v1/info`, { signal: wait() })).json().catch(() => ({})) as { model?: string }
+    const { models = [] } = await (await fetch(`${OLLAMA}/api/ps`, { signal: wait() })).json() as { models?: { name: string }[] }
+    // only HANIEL's own: its model, or the lighter version of it
+    const ours = models.map((m) => m.name).filter((n) => n === info.model || n.startsWith('haniel-core:'))
+    const done = await Promise.all(ours.map((model) => fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model, keep_alive: 0 }), signal: wait() })))
+    return done.every((r) => r.ok)
   } catch {
     return false
   }
