@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { AppLauncher, deadNames, launchTarget, readStartApps, startMenuLinks } from './apps.ts'
-import { isMediaAction, MediaControl, runScript, spotifySearch } from './media.ts'
+import { isMediaAction, MediaControl, runScript } from './media.ts'
 import { Ambient, isKind } from './ambient.ts'
 import { CoreWindow } from './coreWindow.ts'
 import type { Corner } from './overlay.ts'
@@ -360,10 +360,8 @@ if (!app.requestSingleInstanceLock()) {
     })
     ipcMain.handle('haniel:media', async (e, action: unknown, spotify: unknown) =>
       fromOurPage(e) && isMediaAction(action) ? media.do(action, spotify === true) : { ok: false, why: 'failed' })
-    ipcMain.handle('haniel:search-spotify', async (e, query: unknown) => {
-      const url = fromOurPage(e) && typeof query === 'string' ? spotifySearch(query) : null
-      return url ? shell.openExternal(url).then(() => true, () => false) : false
-    })
+    ipcMain.handle('haniel:play-song', async (e, query: unknown) =>
+      fromOurPage(e) && typeof query === 'string' ? media.playSong(query) : { ok: false, why: 'failed' })
     ipcMain.handle('haniel:look', async (e) => {
       if (!fromOurPage(e)) return { ok: false, why: '' }
       const look = await lookAtScreen([win, core.window])

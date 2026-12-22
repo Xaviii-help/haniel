@@ -1,5 +1,7 @@
 // The page's side of the desktop app: the bridge the app's preload exposes, and hidden/shown events.
 
+type MediaResult = { ok: true; app: string; title: string; artist: string; changed: boolean } | { ok: false; why: 'none' | 'refused' | 'failed' | 'notfound' }
+
 export interface HanielApp {
   isApp: true
   hide: () => Promise<void>
@@ -14,9 +16,9 @@ export interface HanielApp {
   /** opens an installed app by name; `choosing` when answering "which one?" */
   openApp: (name: string, choosing: boolean) => Promise<{ status: 'opened' | 'failed' | 'choose'; names: string[] } | { status: 'none' }>
   /** controls the music or video that is open on this PC */
-  media: (action: 'play' | 'pause' | 'next' | 'previous', spotify: boolean) => Promise<{ ok: true; app: string; title: string; artist: string; changed: boolean } | { ok: false; why: 'none' | 'refused' | 'failed' }>
-  /** shows a search in Spotify; false when Spotify can't be opened */
-  searchSpotify: (query: string) => Promise<boolean>
+  media: (action: 'play' | 'pause' | 'next' | 'previous', spotify: boolean) => Promise<MediaResult>
+  /** finds a song in Spotify and starts it */
+  playSong: (query: string) => Promise<MediaResult>
   look: () => Promise<{ ok: true; image: string } | { ok: false; why: string }>
   lookDone: () => Promise<void>
   onLookAndTalk: (cb: () => void) => void

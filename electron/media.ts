@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process'
 export type MediaAction = 'play' | 'pause' | 'next' | 'previous'
 export type MediaResult =
   | { ok: true; app: string; title: string; artist: string; /** a different song than before */ changed: boolean }
-  | { ok: false; why: 'none' | 'refused' | 'failed' }
+  | { ok: false; why: 'none' | 'refused' | 'failed' | /** no play button for it */ 'notfound' }
 
 const ACTIONS: readonly unknown[] = ['play', 'pause', 'next', 'previous']
 export const isMediaAction = (a: unknown): a is MediaAction => ACTIONS.includes(a)
@@ -16,49 +16,113 @@ export function spotifySearch(query: string): string | null {
   return q ? `spotify:search:${encodeURIComponent(q)}` : null
 }
 
-export function mediaScript(action: MediaAction, onlySpotify: boolean): string {
-  return `$action = '${action}'; $onlySpotify = $${onlySpotify}
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+const SESSIONS = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1' })[0]
 function Wait-Op($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); [void]$t.Wait(4000); $t.Result }
 $Manager = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $Props = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
 function Get-Song($s) { try { Wait-Op ($s.TryGetMediaPropertiesAsync()) $Props } catch { $null } }
+# versions of a song can share a title, so the album and length count too
+function Get-Key($s, $song) { "$($song.Title)|$($song.Artist)|$($song.AlbumTitle)|$([int]$s.GetTimelineProperties().EndTime.TotalSeconds)" }
 function Out-Result($r) { $r | ConvertTo-Json -Compress; exit }
-$m = Wait-Op ($Manager::RequestAsync()) $Manager
+$m = Wait-Op ($Manager::RequestAsync()) $Manager`
+
+export function mediaScript(action: MediaAction, onlySpotify: boolean): string {
+  return `$action = '${action}'; $onlySpotify = $${onlySpotify}
+${SESSIONS}
 $all = @($m.GetSessions() | Where-Object { -not $onlySpotify -or $_.SourceAppUserModelId -match 'spotify' })
 $playing = @($all | Where-Object { "$($_.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing' })
 $spotify = @($all | Where-Object { $_.SourceAppUserModelId -match 'spotify' })
 $current = $m.GetCurrentSession()
 $s = if ($action -ne 'play' -and $playing.Count) { $playing[0] } elseif ($spotify.Count) { $spotify[0] } elseif ($all.Count -and $current) { $current } else { $null }
 if (-not $s) { Out-Result @{ ok = $false; why = 'none' } }
-$before = Get-Song $s
+$before = Get-Key $s (Get-Song $s)
 $op = switch ($action) { 'play' { $s.TryPlayAsync() } 'pause' { $s.TryPauseAsync() } 'next' { $s.TrySkipNextAsync() } 'previous' { $s.TrySkipPreviousAsync() } }
 $done = Wait-Op $op ([bool])
 if ($action -eq 'pause') { foreach ($o in ($playing | Select-Object -Skip 1)) { [void](Wait-Op ($o.TryPauseAsync()) ([bool])) } }
 # the call only says the player heard it: look at what it did
 $want = if ($action -eq 'pause') { 'Paused' } else { 'Playing' }
-$after = $before
-for ($i = 0; $i -lt 10; $i++) {
+$after = $null
+for ($i = 0; $i -lt 20; $i++) {
   Start-Sleep -Milliseconds 150
   $status = "$($s.GetPlaybackInfo().PlaybackStatus)"; $after = Get-Song $s
-  if ($action -in 'play', 'pause') { if ($status -eq $want) { break } } elseif ($after -and $before -and $after.Title -ne $before.Title) { break }
+  if ($action -in 'play', 'pause') { if ($status -eq $want) { break } } elseif ($after.Title -and (Get-Key $s $after) -ne $before) { break }
 }
 if (-not $done -or ($action -eq 'play' -and $status -ne 'Playing') -or ($action -eq 'pause' -and $status -eq 'Playing')) { Out-Result @{ ok = $false; why = 'refused' } }
 $app = switch -regex ($s.SourceAppUserModelId) { 'spotify' { 'Spotify' } 'chrome' { 'Chrome' } 'edge' { 'Edge' } 'brave' { 'Brave' } default { '' } }
-Out-Result @{ ok = $true; app = $app; title = "$($after.Title)"; artist = "$($after.Artist)"; changed = ("$($after.Title)" -ne "$($before.Title)") }`
+Out-Result @{ ok = $true; app = $app; title = "$($after.Title)"; artist = "$($after.Artist)"; changed = ((Get-Key $s $after) -ne $before) }`
 }
 
-export function runScript(script: string): Promise<string> {
+/**
+ * Searches Spotify and presses the play button of the best result, the way a screen reader would: through
+ * Windows' accessibility interface, without touching the mouse or keyboard. The song arrives as data.
+ */
+export const songScript = `$song = $env:HANIEL_SONG; $link = $env:HANIEL_SEARCH
+if ($link -notlike 'spotify:search:*') { exit }
+${SESSIONS}
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type 'using System; using System.Runtime.InteropServices; public class HWin { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }'
+$Element = [Windows.Automation.AutomationElement]
+$isButton = New-Object Windows.Automation.PropertyCondition($Element::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+function Get-Window { $p = Get-Process Spotify -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1; if ($p) { $p.MainWindowHandle } else { [IntPtr]::Zero } }
+function Get-PlayButtons {
+  $h = Get-Window
+  if ($h -eq [IntPtr]::Zero) { return }
+  try { $Element::FromHandle($h).FindAll('Descendants', $isButton) | Where-Object { $_.Current.Name -match '^\\S+ \\S' -and $_.Current.Name -match '^(Play|Pause) ' } } catch { }
+}
+function Get-Names($b) { ($b | ForEach-Object { $_.Current.Name -replace '^\\S+ ', '' }) -join '|' }
+$words = @([regex]::Matches($song.ToLower(), '[\\p{L}\\p{N}]+') | ForEach-Object Value | Select-Object -Unique)
+$front = [HWin]::GetForegroundWindow(); $spot = Get-Window
+$wasMin = $spot -ne [IntPtr]::Zero -and [HWin]::IsIconic($spot)
+$old = if ($spot -ne [IntPtr]::Zero) { Get-Names @(Get-PlayButtons) } else { '' }
+Start-Process $link
+$pick = $null; $last = ''; $clock = [Diagnostics.Stopwatch]::StartNew()
+$limit = if ($spot -eq [IntPtr]::Zero) { 22 } else { 9 }
+while ($clock.Elapsed.TotalSeconds -lt $limit -and -not $pick) {
+  Start-Sleep -Milliseconds 300
+  $buttons = @(Get-PlayButtons); $names = Get-Names $buttons
+  # the same list twice in a row means the page has settled; an unchanged page may be a repeated search
+  if ($buttons.Count -and $names -eq $last -and ($names -ne $old -or $clock.Elapsed.TotalSeconds -gt 3)) {
+    $pick = $buttons | Where-Object { $n = $_.Current.Name.ToLower(); @($words | Where-Object { $n.Contains($_) }).Count -ge [Math]::Ceiling($words.Count / 2) } | Select-Object -First 1
+    # an artist's songs don't carry the artist's name: take the top one, but only from the new page
+    if (-not $pick -and $names -ne $old -and $clock.Elapsed.TotalSeconds -gt 4) { $pick = $buttons[0] }
+  }
+  $last = $names
+}
+$found = [bool]$pick
+$m = Wait-Op ($Manager::RequestAsync()) $Manager
+$s = @($m.GetSessions() | Where-Object { $_.SourceAppUserModelId -match 'spotify' })[0]
+$before = if ($s) { Get-Key $s (Get-Song $s) } else { '' }
+if ($found -and $pick.Current.Name -like 'Play *') { try { $pick.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { $found = $false } }
+# showing the search brought Spotify forward: hand the screen back
+$spot = Get-Window
+if ($found -and $front -ne $spot -and $front -ne [IntPtr]::Zero) {
+  $back = [HWin]::SetForegroundWindow($front)
+  if ($wasMin -or -not $back) { [void][HWin]::ShowWindow($spot, 6) }
+}
+if (-not $found) { Out-Result @{ ok = $false; why = 'notfound' } }
+for ($i = 0; $i -lt 25; $i++) {
+  Start-Sleep -Milliseconds 200
+  $s = @($m.GetSessions() | Where-Object { $_.SourceAppUserModelId -match 'spotify' })[0]
+  if ($s -and "$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing') {
+    $now = Get-Song $s
+    # Windows still reports the previous song for a moment; the same title for long means it really is the same song
+    if ((Get-Key $s $now) -eq $before -and $i -lt 15) { continue }
+    Out-Result @{ ok = $true; app = 'Spotify'; title = "$($now.Title)"; artist = "$($now.Artist)"; changed = $true }
+  }
+}
+Out-Result @{ ok = $false; why = 'refused' }`
+
+export function runScript(script: string, data: Record<string, string> = {}): Promise<string> {
   return new Promise((done) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
-      { windowsHide: true, timeout: 12000 }, (err, out) => done(err ? '' : out))
+      { windowsHide: true, timeout: 40000, env: { ...process.env, ...data } }, (err, out) => done(err ? '' : out))
   })
 }
 
 export class MediaControl {
-  private o: { run: (script: string) => Promise<string>; openSpotify: () => Promise<boolean>; wait?: (ms: number) => Promise<void> }
+  private o: { run: (script: string, data?: Record<string, string>) => Promise<string>; openSpotify: () => Promise<boolean>; wait?: (ms: number) => Promise<void> }
   constructor(o: MediaControl['o']) { this.o = o }
 
   async do(action: MediaAction, onlySpotify: boolean): Promise<MediaResult> {
@@ -70,11 +134,19 @@ export class MediaControl {
     return r
   }
 
-  private async once(action: MediaAction, onlySpotify: boolean): Promise<MediaResult> {
+  /** Finds a song in Spotify and starts it. */
+  async playSong(query: string): Promise<MediaResult> {
+    const link = spotifySearch(query)
+    return link ? this.read(this.o.run(songScript, { HANIEL_SONG: query, HANIEL_SEARCH: link })) : { ok: false, why: 'failed' }
+  }
+
+  private once(action: MediaAction, onlySpotify: boolean) { return this.read(this.o.run(mediaScript(action, onlySpotify))) }
+
+  private async read(output: Promise<string>): Promise<MediaResult> {
     try {
-      const r = JSON.parse(await this.o.run(mediaScript(action, onlySpotify))) as Record<string, unknown>
+      const r = JSON.parse(await output) as Record<string, unknown>
       if (r.ok === true) return { ok: true, app: String(r.app ?? ''), title: String(r.title ?? ''), artist: String(r.artist ?? ''), changed: r.changed === true }
-      return { ok: false, why: r.why === 'none' || r.why === 'refused' ? r.why : 'failed' }
+      return { ok: false, why: r.why === 'none' || r.why === 'refused' || r.why === 'notfound' ? r.why : 'failed' }
     } catch {
       return { ok: false, why: 'failed' }
     }

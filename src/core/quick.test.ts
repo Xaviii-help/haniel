@@ -99,3 +99,19 @@ test('ordinary sentences are left alone', () => {
   for (const q of ['stop', 'play a game with me', 'play chess with me', "let's play", 'What song should I listen to?', 'how do I pause a game?', 'what is next', 'play along', 'open Spotify', 'next week I have an exam', 'continue'])
     expect(mediaRequest(q), q).toBeNull()
 })
+
+test('filler words and stray commas from speech do not get in the way', () => {
+  expect(mediaRequest('Um, play, I really want to stay at your house.')).toEqual({ action: 'search', query: 'I really want to stay at your house', spotify: false, sure: false })
+  expect(mediaRequest('Pause the music!')?.action).toBe('pause')
+  expect(mediaRequest('yo, skip this song bro')?.action).toBe('next')
+  expect(mediaRequest('Skip, skip.')?.action).toBe('next')
+  expect(openRequest('uh, open Roblox bro')).toEqual({ query: 'Roblox', sure: true })
+})
+
+test('the model is told it cannot do things itself, so it does not claim it did', async () => {
+  const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ message: { content: 'ok' } })))
+  vi.stubGlobal('fetch', f)
+  await directChat('m', [{ role: 'user', content: 'x' }])
+  expect(JSON.parse(f.mock.calls[0][1].body as string).messages[0].content).toMatch(/never say you (have )?opened, played, paused/i)
+  vi.unstubAllGlobals()
+})

@@ -23,7 +23,8 @@ contextBridge.exposeInMainWorld('haniel', {
   openApp: (name: string, choosing: boolean): Promise<unknown> => ipcRenderer.invoke('haniel:open-app', String(name).slice(0, 200), choosing === true),
   /** play, pause or skip whatever is playing on this PC */
   media: (action: string, spotify: boolean): Promise<unknown> => ipcRenderer.invoke('haniel:media', String(action), spotify === true),
-  searchSpotify: (query: string): Promise<unknown> => ipcRenderer.invoke('haniel:search-spotify', String(query).slice(0, 150)),
+  /** find a song in Spotify and start it */
+  playSong: (query: string): Promise<unknown> => ipcRenderer.invoke('haniel:play-song', String(query).slice(0, 150)),
   /** one picture of the screen, for the question being asked now; the core shows that it was taken */
   look: (): Promise<unknown> => ipcRenderer.invoke('haniel:look'),
   /** that picture is no longer in use */

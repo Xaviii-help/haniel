@@ -18,6 +18,7 @@ import { needsTeam } from '../agents/plan'
 import { sourcesOf, Team, type Task } from '../agents/team'
 import { AgentsView } from '../agents/view'
 import { createDeps } from '../agents/work'
+import { mightBeCommand, understand } from './understand'
 import { IdleRelease } from './idleRelease'
 import { lightModel, modelStatus, releaseModel, warmUp } from './model'
 import { appBridge, watchVisibility } from './appBridge'
@@ -668,10 +669,9 @@ function announce(t: Task, text: string) {
 
 /** "Open Discord": handled by the app itself, without the model. False when the message is something else. */
 let choosingApp = false
-async function openApps(asked: string, byVoice: boolean): Promise<boolean> {
+async function openApps(asked: string, byVoice: boolean, request = openRequest(asked)): Promise<boolean> {
   if (!app) return false
   let result: Awaited<ReturnType<typeof app.openApp>> = { status: 'none' }
-  const request = openRequest(asked)
   if (choosingApp) result = await app.openApp(asked, true)
   choosingApp = false
   if (result.status === 'none') {
@@ -706,8 +706,11 @@ function answerDirectly(asked: string, text: string, byVoice: boolean) {
 async function controlMusic(asked: string, m: MediaRequest, byVoice: boolean) {
   if (!app) return
   if (m.action === 'search') {
-    const ok = await app.searchSpotify(m.query)
-    return answerDirectly(asked, ok ? `Here's ${m.query} on Spotify. Press play on the one you want.` : 'I could not open Spotify.', byVoice)
+    setCore('processing', `Finding ${m.query}`)
+    const r = await app.playSong(m.query)
+    return answerDirectly(asked, r.ok ? `Playing ${r.title || m.query}${r.artist ? ` by ${r.artist}` : ''}.`
+      : r.why === 'notfound' ? `I searched Spotify for ${m.query}, but could not find a song to start.`
+      : r.why === 'refused' ? `I found ${m.query} and pressed play, but Spotify did not start it.` : 'I could not reach Spotify.', byVoice)
   }
   const r = await app.media(m.action, m.spotify)
   let text: string
@@ -716,15 +719,31 @@ async function controlMusic(asked: string, m: MediaRequest, byVoice: boolean) {
     if (m.action === 'pause') text = `Paused${r.app ? ` ${r.app}` : ''}.`
     else if (m.action === 'play') text = `Playing ${song || r.app || 'now'}.`
     else if (r.changed && song) text = `Now playing ${song}.`
-    else text = m.action === 'next' ? 'I asked for the next one, but the song did not change. Spotify Free limits skips.' : 'Back to the start of this one. Ask again for the song before it.'
+    else text = m.action === 'next' ? 'I asked for the next one, but the song did not change.' : 'Back to the start of this one. Ask again for the song before it.'
   } else {
-    text = { none: 'Nothing is open that I can control. Say “play music” and I will open Spotify.', refused: `The player did not ${m.action === 'pause' ? 'pause' : m.action === 'play' ? 'start playing' : 'skip'}.`, failed: 'I could not reach the music controls.' }[r.why]
+    text = { none: 'Nothing is open that I can control. Say “play music” and I will open Spotify.', refused: `The player did not ${m.action === 'pause' ? 'pause' : m.action === 'play' ? 'start playing' : 'skip'}.`, failed: 'I could not reach the music controls.', notfound: 'I could not find that.' }[r.why]
   }
   answerDirectly(asked, text, byVoice)
 }
 
+/** Works out what a messy request wants, and does it. False: it was not a command after all. */
+let deciding: AbortController | null = null
+async function followWish(asked: string, byVoice: boolean): Promise<boolean> {
+  const ctrl = new AbortController()
+  deciding = ctrl
+  setCore('thinking', 'Understanding')
+  const earlier = chat.log.filter((e) => e.kind === 'user').slice(-3).map((e) => e.text)
+  const wanted = await understand(sys.model!, asked, earlier, ctrl.signal).catch(() => null)
+  deciding = null
+  if (ctrl.signal.aborted) return true // cancelled: nothing more to do
+  if (wanted?.kind === 'music') { await controlMusic(asked, wanted.request, byVoice); return true }
+  if (wanted?.kind === 'open' && await openApps(asked, byVoice, { query: wanted.name, sure: true })) return true
+  setCore('idle', 'Standing by')
+  return false
+}
+
 async function submit(byVoice = false) {
-  if (looking) return
+  if (looking || deciding) return
   speaker.stop()
   const asked = chatText.value.trim()
   const music = app && asked && !screenShot && !chat.busy ? mediaRequest(asked) : null
@@ -734,6 +753,11 @@ async function submit(byVoice = false) {
     const done = music?.sure ? (await controlMusic(asked, music, byVoice), true)
       : await openApps(asked, byVoice) || (music ? (await controlMusic(asked, music, byVoice), true) : false)
     if (done) { autosize(); updateChatControls(); return }
+    chatText.value = asked
+  }
+  if (app && asked && sys.model && !screenShot && !deepResearch && !chat.busy && mightBeCommand(asked) && !needsTeam(asked) && !wantsScreen(asked)) {
+    chatText.value = ''
+    if (await followWish(asked, byVoice)) { autosize(); updateChatControls(); return }
     chatText.value = asked
   }
   if (!screenShot && !deepResearch && sys.model && !chat.busy && needsTeam(asked) && !wantsScreen(asked)) {
@@ -896,7 +920,7 @@ async function finishRecording() {
 async function toggleListening(manual = false) {
   console.info('[haniel] talk toggle:', recorder.recording ? 'stop' : 'start', manual ? '(hotkey)' : '(button)', 'hidden:', pageHidden)
   if (recorder.recording) return finishListening()
-  if (chat.busy) { tellHidden('Still working on your last question.'); return }
+  if (chat.busy || deciding) { tellHidden('Still working on your last question.'); return }
   if (!sys.model) await refreshSystem()
   if (!sys.model) { tellHidden('HANIEL’s server is not ready yet. Try again in a moment.', 'error'); return }
   if (recorder.recording) return // a second press while the server was being checked
@@ -1174,6 +1198,7 @@ function repeatLast() {
   speakAloud(last.text)
 }
 function cancelAll() {
+  if (deciding) { deciding.abort(); setModeButton('idle'); setCore('idle', 'Standing by'); tellHidden('Cancelled.'); return }
   if (recorder.recording) { recorder.cancel(); endListening(); dropLook(); tellHidden('Cancelled.'); return }
   speaker.stop()
   if (chat.busy) { chat.cancel(); dropLook(); tellHidden('Cancelled.'); return }
