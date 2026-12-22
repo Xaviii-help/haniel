@@ -9,6 +9,8 @@ const reply = (v: unknown) => new Response(JSON.stringify({ message: { content: 
 test('only messages that could be about music or apps cost an extra look', () => {
   expect(mightBeCommand('Skip... next... next music place.')).toBe(true)
   expect(mightBeCommand('can you just pause it for me?')).toBe(true)
+  for (const q of ['Haniel, buksan mo nga yung Spotify', 'patugtugin mo Blinding Lights', 'itigil mo yung tugtog', 'sunod na kanta', 'i-pause mo']) expect(mightBeCommand(q), q).toBe(true)
+  expect(mightBeCommand('Anong oras na ngayon?')).toBe(false)
   expect(mightBeCommand("What's 25 times 36?")).toBe(false)
   expect(mightBeCommand('play '.repeat(200))).toBe(false)
 })

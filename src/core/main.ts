@@ -345,6 +345,10 @@ function toggleVolume() {
 
 // microphones: names are only visible once the page has been allowed to use the mic
 const micSelect = $<HTMLSelectElement>('mic-select')
+// the language to listen for: guessing it from a short Filipino sentence goes wrong most of the time
+const langSelect = $<HTMLSelectElement>('lang-select')
+langSelect.value = localStorage.getItem('haniel-speech-language') ?? 'tl'
+langSelect.addEventListener('change', () => localStorage.setItem('haniel-speech-language', langSelect.value))
 async function listMics() {
   let mics: MediaDeviceInfo[] = []
   try { mics = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications') } catch { /* none listed */ }
@@ -887,7 +891,7 @@ async function finishRecording() {
   let text = ''
   let failed = false
   try {
-    text = await transcribe(blob)
+    text = await transcribe(blob, langSelect.value)
   } catch (err) {
     const why = `Could not transcribe: ${err instanceof Error ? err.message : 'unknown error'}`
     notify('Warning', why, 4200)

@@ -100,6 +100,13 @@ describe('transcribe', () => {
     expect(((init.body as FormData).get('file') as File).name).toBe('speech.webm')
     // the name is a hint so Whisper hears "Haniel", not "Daniels"
     expect((init.body as FormData).get('hotwords')).toBe('Haniel')
+    expect((init.body as FormData).get('language')).toBeNull()
+  })
+
+  test('a chosen language is sent, so Filipino is not taken for Welsh', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ text: 'Anong oras na?' })))
+    await transcribe(new Blob(['x']), 'tl')
+    expect((fetchMock.mock.calls[0][1].body as FormData).get('language')).toBe('tl')
   })
 
   test('server errors become readable messages', async () => {

@@ -134,10 +134,11 @@ export function voiceLevel(): number {
 }
 
 /** Speech to text on HANIEL's server (Whisper, on this PC). */
-export async function transcribe(audio: Blob): Promise<string> {
+export async function transcribe(audio: Blob, language = ''): Promise<string> {
   const form = new FormData()
   form.append('file', audio, 'speech.webm')
   form.append('hotwords', 'Haniel') // so Whisper hears the name, not "Daniels"
+  if (language) form.append('language', language)
   const res = await fetch('/v1/speech/transcribe', { method: 'POST', body: form })
   if (!res.ok) throw new Error(await errorText(res, 'Transcription failed'))
   const body = await res.json()
