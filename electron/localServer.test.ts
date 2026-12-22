@@ -23,6 +23,7 @@ let dist = ''
 let upstream: Server
 let local: Server
 let base = ''
+let gaveUp = false
 const openSockets: import('node:net').Socket[] = []
 beforeEach(async () => {
   dist = mkdtempSync(join(tmpdir(), 'haniel-dist-'))
@@ -31,6 +32,7 @@ beforeEach(async () => {
   writeFileSync(join(dist, 'assets', 'app.js'), 'console.log(1)')
   writeFileSync(join(dist, '..', 'secret.txt'), 'no')
   upstream = createServer((req, res) => {
+    if (req.url === '/api/slow') { res.on('close', () => { gaveUp = true }); return } // never answers
     let body = ''
     req.on('data', (c) => (body += c))
     req.on('end', () => {
@@ -119,4 +121,14 @@ test('the live skill feed (a WebSocket) is passed through both ways', async () =
 test('the personality file has its own route', () => {
   expect(routeFor('/persona').kind).toBe('persona')
   expect(routeFor('/persona/../x').kind).toBe('static')
+})
+
+test('when the page gives up on a request, so does the server behind it (a cancelled model load must stop)', async () => {
+  gaveUp = false
+  const ctrl = new AbortController()
+  const asked = fetch(`${base}/ollama/api/slow`, { method: 'POST', body: '{}', signal: ctrl.signal }).catch(() => 'aborted')
+  await new Promise((r) => setTimeout(r, 100))
+  ctrl.abort()
+  expect(await asked).toBe('aborted')
+  await expect.poll(() => gaveUp, { timeout: 1000 }).toBe(true)
 })

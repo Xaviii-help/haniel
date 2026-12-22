@@ -22,15 +22,12 @@ test('status reports unloaded when the model is not in memory, and unknown when 
   expect(await modelStatus('qwen3.5:9b')).toBeNull()
 })
 
-test('warm-up sends a tiny request through HANIEL so the model loads with HANIEL’s own settings', async () => {
-  fetchMock.mockResolvedValue(json({ choices: [{ message: { content: 'Ready.' } }] }))
+test('warm-up only loads the model, with the context size every other request uses', async () => {
+  fetchMock.mockResolvedValue(json({ done: true, done_reason: 'load' }))
   expect(await warmUp('qwen3.5:9b')).toBe(true)
   const [url, init] = fetchMock.mock.calls[0]
-  expect(url).toBe('/v1/chat/completions')
-  const body = JSON.parse(init.body)
-  expect(body.model).toBe('qwen3.5:9b')
-  expect(body.stream).toBe(false)
-  expect(body.messages).toHaveLength(1)
+  expect(url).toBe('/ollama/api/generate')
+  expect(JSON.parse(init.body)).toEqual({ model: 'qwen3.5:9b', stream: false, options: { num_ctx: 8192 } })
 })
 
 test('warm-up failure is reported as false, never thrown', async () => {

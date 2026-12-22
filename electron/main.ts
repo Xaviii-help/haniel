@@ -5,6 +5,8 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import type { Server } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { spawn } from 'node:child_process'
+import { AppLauncher, launchTarget, readStartApps } from './apps.ts'
 import { Ambient, isKind } from './ambient.ts'
 import { CoreWindow } from './coreWindow.ts'
 import type { Corner } from './overlay.ts'
@@ -37,6 +39,27 @@ let pageReady = false
 let pending: string[] = [] // hotkey actions waiting for the page to finish booting
 let look: TrayLook = 'idle'
 const vault = openVault()
+
+const launcher = new AppLauncher({
+  list: readStartApps,
+  start: async (a) => {
+    const target = launchTarget(a)
+    if (!target) return false
+    try {
+      if ('url' in target) await shell.openExternal(target.url)
+      else {
+        await new Promise<void>((done, fail) => {
+          const p = spawn('explorer.exe', [target.shell], { detached: true, stdio: 'ignore' })
+          p.once('error', fail)
+          p.once('spawn', () => { p.unref(); done() })
+        })
+      }
+      return true
+    } catch {
+      return false
+    }
+  },
+})
 
 // sounds and speech may start without a click: the app is summoned on purpose
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
@@ -325,6 +348,10 @@ if (!app.requestSingleInstanceLock()) {
       if (!fromOurPage(e) || !Array.isArray(states)) return
       ambient.agents(states.filter((s) => ['ASSIGNED', 'WORKING', 'WAITING', 'COMPLETED', 'FAILED'].includes(s)).slice(0, 6))
     })
+    ipcMain.handle('haniel:open-app', async (e, name: unknown, choosing: unknown) => {
+      if (!fromOurPage(e) || typeof name !== 'string') return { status: 'none' }
+      return choosing === true ? launcher.choose(name) : launcher.open(name)
+    })
     ipcMain.handle('haniel:look', async (e) => {
       if (!fromOurPage(e)) return { ok: false, why: '' }
       const look = await lookAtScreen([win, core.window])
@@ -346,6 +373,7 @@ if (!app.requestSingleInstanceLock()) {
     ensureWindow(false)
     serverWatched = true
     setInterval(checkServer, 60000)
+    void launcher.refresh() // so the first "open …" doesn't wait for Windows' app list
   })
 
   app.on('before-quit', (e) => {

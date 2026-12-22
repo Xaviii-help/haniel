@@ -57,15 +57,15 @@ export async function lightModel(base: string): Promise<string | null> {
 }
 
 /**
- * Loads the model by asking HANIEL itself a tiny question, so Ollama loads it with exactly
- * the settings HANIEL uses (a mismatch would force a second load on the first real question).
+ * Loads the model without asking it anything, with the context size all of HANIEL's requests use
+ * (a mismatch would force a second load). Aborting stops the load.
  */
 export async function warmUp(model: string, signal?: AbortSignal): Promise<boolean> {
   try {
-    const res = await fetch('/v1/chat/completions', {
+    const res = await fetch('/ollama/api/generate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: 'Reply with one word: ready.' }] }),
+      body: JSON.stringify({ model, stream: false, options: { num_ctx: 8192 } }),
       signal,
     })
     return res.ok

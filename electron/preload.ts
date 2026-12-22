@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('haniel', {
   open: (): Promise<void> => ipcRenderer.invoke('haniel:open'),
   /** states of the agents taking part in the current task, drawn as small nodes around the core */
   agents: (states: string[]): Promise<void> => ipcRenderer.invoke('haniel:agents', states),
+  /** open an installed app by name; the app decides what, if anything, that matches */
+  openApp: (name: string, choosing: boolean): Promise<unknown> => ipcRenderer.invoke('haniel:open-app', String(name).slice(0, 200), choosing === true),
   /** one picture of the screen, for the question being asked now; the core shows that it was taken */
   look: (): Promise<unknown> => ipcRenderer.invoke('haniel:look'),
   /** that picture is no longer in use */

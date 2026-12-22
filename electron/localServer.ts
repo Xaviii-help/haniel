@@ -50,6 +50,7 @@ function proxy(target: string, path: string, req: IncomingMessage, res: ServerRe
     if (!res.headersSent) { res.statusCode = 502; res.setHeader('Content-Type', 'application/json') }
     res.end(JSON.stringify({ error: 'HANIEL server unreachable' }))
   })
+  res.on('close', () => { if (!res.writableFinished) up.destroy() }) // the page gave up: stop the work too
   req.pipe(up)
 }
 

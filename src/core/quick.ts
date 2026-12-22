@@ -37,6 +37,18 @@ export function appCommand(text: string): AppCommand | null {
   return null
 }
 
+/** "Open Discord": the app's name, and whether opening something is surely what is meant. */
+export function openRequest(text: string): { query: string; sure: boolean } | null {
+  const t = text.trim().replace(/[.!?]+$/, '')
+    .replace(/^(hey |ok |okay )?(haniel[, ]+)?((can|could|would|will) you )?(please )?/i, '')
+    .replace(/([, ]+(for me|please|haniel|now))+$/i, '')
+  const m = /^(open|launch|fire up|start|run|play)( up)? (?:the )?(.+?)(?: (?:app|application|program))?$/i.exec(t)
+  if (!m) return null
+  const query = m[3].trim()
+  if (/^(a|an|my|your|our|up|about|with|through|to|by|some|this|that|it)\b/i.test(query) || query.split(/\s+/).length > 7) return null
+  return { query, sure: /^(open|launch|fire up)$/i.test(m[1]) }
+}
+
 const SCREEN = [
   /\b(look|read|see|check|explain|describe|translate|summari[sz]e|what'?s|what is|what does)\b.*\b(my|the|this) screen\b/i,
   /\b(text|error|message|words?|code|question|window|picture|image) on (my|the) screen\b/i,

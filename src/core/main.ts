@@ -27,7 +27,7 @@ import { fetchGraph, isKnown, learnFacts, mightHoldFacts, parseRemember, readNot
 import type { ChatMessage } from '../lib/conversation'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
 import { duckMusic, isMuted, setAmbient, setSpeaker } from './sound'
-import { appCommand, asSpoken, directChat, fetchPersona, routeToAgent, wantsScreen } from './quick'
+import { appCommand, asSpoken, directChat, fetchPersona, openRequest, routeToAgent, wantsScreen } from './quick'
 
 const app = appBridge()
 /** the main interface is closed (in the app it starts that way: Ambient Mode) */
@@ -666,10 +666,46 @@ function announce(t: Task, text: string) {
   if (t.byVoice || voicePrefs.on) speakAloud(text)
 }
 
+/** "Open Discord": handled by the app itself, without the model. False when the message is something else. */
+let choosingApp = false
+async function openApps(asked: string, byVoice: boolean): Promise<boolean> {
+  if (!app) return false
+  let result: Awaited<ReturnType<typeof app.openApp>> = { status: 'none' }
+  const request = openRequest(asked)
+  if (choosingApp) result = await app.openApp(asked, true)
+  choosingApp = false
+  if (result.status === 'none') {
+    if (!request) return false
+    result = await app.openApp(request.query, false)
+    if (result.status === 'none' && !request.sure) return false
+  }
+  const list = (names: string[], word: string) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`
+  let text = ''
+  if (result.status === 'opened') text = `Opening ${list(result.names, 'and')}.`
+  if (result.status === 'failed') text = `Windows could not open ${list(result.names, 'and')}.`
+  if (result.status === 'choose') { text = `Which one: ${list(result.names, 'or')}?`; choosingApp = true }
+  if (result.status === 'none') text = / and /i.test(request!.query)
+    ? 'I can open apps, but only in a request of their own. Ask me for one thing at a time.'
+    : `I can't find an app called ${request!.query} in your Start menu.`
+  // the model started loading when the talk key was pressed, but this doesn't need it
+  if (warming) { warming.abort(); warming = null; void releaseAll().then((ok) => { if (ok) setModelState('released') }); idleRelease.touch() }
+  chat.add('user', asked)
+  chat.add('answer', text)
+  if (pageHidden) void app.say('answer', text)
+  respond(chatEl.classList.contains('collapsed') ? text : null)
+  if (byVoice || voicePrefs.on) speakAloud(text)
+  return true
+}
+
 async function submit(byVoice = false) {
   if (looking) return
   speaker.stop()
   const asked = chatText.value.trim()
+  if (asked && !screenShot && !chat.busy && (choosingApp || openRequest(asked))) {
+    chatText.value = '' // taken now, so a second Enter can't open it twice
+    if (await openApps(asked, byVoice)) { autosize(); updateChatControls(); return }
+    chatText.value = asked
+  }
   if (!screenShot && !deepResearch && sys.model && !chat.busy && needsTeam(asked) && !wantsScreen(asked)) {
     if (byVoice) { setModeButton('idle'); setCore('idle', 'Standing by') }
     chatText.value = ''

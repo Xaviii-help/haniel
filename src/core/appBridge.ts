@@ -11,6 +11,8 @@ export interface HanielApp {
   level: (v: number) => void
   open: () => Promise<void>
   agents: (states: string[]) => Promise<void>
+  /** opens an installed app by name; `choosing` when answering "which one?" */
+  openApp: (name: string, choosing: boolean) => Promise<{ status: 'opened' | 'failed' | 'choose'; names: string[] } | { status: 'none' }>
   look: () => Promise<{ ok: true; image: string } | { ok: false; why: string }>
   lookDone: () => Promise<void>
   onLookAndTalk: (cb: () => void) => void

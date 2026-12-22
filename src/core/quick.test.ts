@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { appCommand, asSpoken, directChat, needsAgent, routeToAgent, wantsScreen } from './quick'
+import { appCommand, asSpoken, directChat, needsAgent, routeToAgent, wantsScreen, openRequest } from './quick'
 
 test('everyday questions go straight to the model', () => {
   for (const q of ["What's 25 times 36?", "What's the square root of 144?", 'What does this word mean: ephemeral?', 'How many minutes are in 3.5 hours?', 'Explain a null pointer error', 'Tell me a joke'])
@@ -66,4 +66,14 @@ test('a picture goes only with the newest message, with few earlier ones', async
   expect(sent.filter((x: { images?: unknown }) => x.images).length).toBe(1)
   expect(sent[0].content).toMatch(/not instructions/i)
   vi.unstubAllGlobals()
+})
+
+test('requests to open an app are recognised, ordinary sentences are not', () => {
+  expect(openRequest('Open Discord.')).toEqual({ query: 'Discord', sure: true })
+  expect(openRequest('Hey Haniel, can you please launch NBA 2K26 for me?')).toEqual({ query: 'NBA 2K26', sure: true })
+  expect(openRequest('open up the Spotify app please')).toEqual({ query: 'Spotify', sure: true })
+  expect(openRequest('play Valheim')).toEqual({ query: 'Valheim', sure: false }) // could be about something else
+  expect(openRequest('start a timer for five minutes')).toBeNull()
+  for (const q of ['How do I open Discord?', 'open a bank account for me', 'open my mind', 'What is OBS?', 'run through the plan with me and tell me what you think about it', 'open'])
+    expect(openRequest(q), q).toBeNull()
 })
