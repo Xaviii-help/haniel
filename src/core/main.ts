@@ -13,6 +13,7 @@ import { sendChat, streamResearch } from '../lib/api'
 import { connectEvents } from '../lib/events'
 import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
+import { IdleRelease } from './idleRelease'
 import { modelStatus, releaseModel, warmUp } from './model'
 import { appBridge, watchVisibility } from './appBridge'
 import { audioContext } from './sound'
@@ -43,6 +44,7 @@ function setCore(s: CoreState, op: string) {
   operation = op
   scene.setState(s)
   void appBridge()?.setState(s)
+  if (booted) idleRelease.touch()
   setIntensity(STATE_PARAMS[s].sound)
   $('id-state').textContent = STATE_PARAMS[s].label
   renderSystem()
@@ -549,7 +551,7 @@ $('chat-form').addEventListener('submit', (e) => { e.preventDefault(); submit() 
 chatText.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit() }
 })
-chatText.addEventListener('input', () => { autosize(); updateChatControls() })
+chatText.addEventListener('input', () => { idleRelease.touch(); autosize(); updateChatControls() })
 chatDeep.addEventListener('click', () => {
   play('click', 0.5)
   setDeepResearch(!deepResearch)
@@ -744,10 +746,22 @@ async function refreshModel() {
   else if (!chat.busy) setModelState('released')
 }
 
+/** Games get the graphics card back 30 seconds after HANIEL is done (Ollama alone would wait 5 minutes). */
+const idleRelease = new IdleRelease(
+  30,
+  () => coreState !== 'idle' || chat.busy || recorder.recording || !!learning || !!warming || !!chatText.value.trim(),
+  () => { void releaseIdle() },
+)
+async function releaseIdle() {
+  if (!sys.model || !(await modelStatus(sys.model))?.loaded) return
+  if (chat.busy || recorder.recording || warming) return // used again while checking
+  if (await releaseModel(sys.model)) setModelState('released')
+}
+
 async function warmModel() {
   if (!sys.model || warming) return
   const st = await modelStatus(sys.model)
-  if (st?.loaded) return refreshModel()
+  if (st?.loaded) { idleRelease.touch(); return refreshModel() }
   const ctrl = new AbortController()
   warming = ctrl
   setModelState('loading')
@@ -755,6 +769,7 @@ async function warmModel() {
   const ok = await warmUp(sys.model, ctrl.signal)
   if (warming !== ctrl) return // released meanwhile
   warming = null
+  idleRelease.touch()
   await refreshModel()
   if (ok && Date.now() - started > 3000) notify('Notice', 'Core model loaded. Ready, Master.', 2600)
 }
@@ -884,6 +899,7 @@ async function learnInBackground(answer: string) {
     }
   } finally {
     if (learning === ctrl) learning = null
+    idleRelease.touch()
   }
 }
 
