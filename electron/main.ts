@@ -239,9 +239,9 @@ if (!app.requestSingleInstanceLock()) {
 
     if (STARTUP) {
       // at login: tray only, then the server after a pause so Windows finishes starting first
-      setTimeout(() => { void ensureServer(JARVIS_ROOT, API, log).then((s) => { startedServer ||= s }) }, settings.serverDelaySeconds * 1000)
+      setTimeout(() => { void ensureServer(JARVIS_ROOT, API, OLLAMA, log).then((s) => { startedServer ||= s }) }, settings.serverDelaySeconds * 1000)
     } else {
-      startedServer = await ensureServer(JARVIS_ROOT, API, log)
+      startedServer = await ensureServer(JARVIS_ROOT, API, OLLAMA, log)
       showWindow()
     }
   })
