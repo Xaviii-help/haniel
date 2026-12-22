@@ -1,6 +1,9 @@
 // @vitest-environment node
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test, vi } from 'vitest'
-import { AppLauncher, launchTarget, matchApps, parseApps } from './apps.ts'
+import { AppLauncher, deadNames, launchTarget, matchApps, parseApps, startMenuLinks } from './apps.ts'
 
 const RAW = [
   ['Discord', 'com.squirrel.Discord.Discord'], ['Google Chrome', 'Chrome'], ['NBA 2K26', 'steam://rungameid/3472040'],
@@ -86,4 +89,32 @@ test('a newly installed app is found without a restart; a failed start is report
   expect(list).toHaveBeenCalledTimes(2)
   start.mockResolvedValueOnce(false)
   expect(await l.open('discord')).toEqual({ status: 'failed', names: ['Discord'] })
+})
+
+test('a shortcut counts as dead only when every shortcut of that name points to a missing program', () => {
+  const links = [
+    { name: 'Roblox', target: 'C:\\old\\RobloxPlayerBeta.exe' }, { name: 'Roblox Player', target: 'C:\\new\\RobloxPlayerBeta.exe' },
+    { name: 'Both', target: 'C:\\old\\b.exe' }, { name: 'Both', target: 'C:\\new\\b.exe' },
+    { name: 'Store App', target: '' }, { name: 'Shared', target: '\\\\nas\\x.exe' },
+  ]
+  expect([...deadNames(links, (p) => p.startsWith('C:\\new'))]).toEqual(['Roblox'])
+})
+
+test('a dead "Roblox" shortcut is skipped and the player opens, not the studio', async () => {
+  const start = vi.fn(async () => true)
+  const l = new AppLauncher({ list: async () => JSON.stringify(RAW), start, dead: async () => new Set(['Roblox']) })
+  expect(await l.open('roblox')).toEqual({ status: 'opened', names: ['Roblox Player'] })
+  expect(start).toHaveBeenCalledWith({ name: 'Roblox Player', id: 'C:\\r\\RobloxPlayerBeta.exe' })
+})
+
+test('Start menu shortcuts are found in subfolders, read once, and unreadable ones or folders are skipped', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'haniel-links-'))
+  mkdirSync(join(dir, 'Roblox'))
+  for (const f of ['Roblox.lnk', 'Roblox/Roblox Player.lnk', 'bad.lnk', 'note.txt']) writeFileSync(join(dir, f), 'x')
+  const read = vi.fn((f: string) => { if (f.includes('bad')) throw new Error('unreadable'); return 'C:\\x.exe' })
+  const names = async () => (await startMenuLinks([dir, join(dir, 'missing')], read)).map((l) => l.name).sort()
+  expect(await names()).toEqual(['Roblox', 'Roblox Player'])
+  expect(await names()).toEqual(['Roblox', 'Roblox Player'])
+  expect(read.mock.calls.filter(([f]) => !f.includes('bad'))).toHaveLength(2)
+  rmSync(dir, { recursive: true })
 })

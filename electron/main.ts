@@ -6,7 +6,7 @@ import type { Server } from 'node:http'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
-import { AppLauncher, launchTarget, readStartApps } from './apps.ts'
+import { AppLauncher, deadNames, launchTarget, readStartApps, startMenuLinks } from './apps.ts'
 import { Ambient, isKind } from './ambient.ts'
 import { CoreWindow } from './coreWindow.ts'
 import type { Corner } from './overlay.ts'
@@ -42,6 +42,10 @@ const vault = openVault()
 
 const launcher = new AppLauncher({
   list: readStartApps,
+  dead: async () => deadNames(await startMenuLinks(
+    [process.env.APPDATA, process.env.ProgramData].filter((d): d is string => !!d).map((d) => join(d, 'Microsoft', 'Windows', 'Start Menu')),
+    (file) => shell.readShortcutLink(file).target,
+  )),
   start: async (a) => {
     const target = launchTarget(a)
     if (!target) return false

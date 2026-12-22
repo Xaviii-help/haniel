@@ -1,6 +1,8 @@
 // Opening installed apps. HANIEL can only start entries from Windows' own Start list (which includes
 // Steam games): never a command, a file path or a web address, and never an (un)installer.
 import { execFile } from 'node:child_process'
+import { existsSync, readdirSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 
 export interface InstalledApp { name: string; id: string }
 export type OpenResult = { status: 'opened' | 'failed' | 'choose'; names: string[] } | { status: 'none' }
@@ -23,7 +25,7 @@ export function parseApps(json: string): InstalledApp[] {
 
 const words = (s: string): string[] => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
 const compact = (s: string) => words(s).join('')
-const ALIASES: Record<string, string> = { vscode: 'visualstudiocode', cmd: 'commandprompt', explorer: 'fileexplorer', files: 'fileexplorer', ps: 'photoshop' }
+const ALIASES: Record<string, string> = { vscode: 'visualstudiocode', cmd: 'commandprompt', explorer: 'fileexplorer', files: 'fileexplorer', ps: 'photoshop', roblox: 'robloxplayer' }
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, i) => i)
@@ -38,8 +40,11 @@ function distance(a: string, b: string): number {
 /** The apps a spoken name could mean, from the strictest kind of match that finds any. */
 export function matchApps(query: string, apps: InstalledApp[]): InstalledApp[] {
   const asked = compact(query)
-  const q = ALIASES[asked] ?? asked
-  if (q.length < 2) return []
+  if (asked.length < 2) return []
+  const exact = apps.filter((a) => compact(a.name) === asked)
+  if (exact.length) return exact
+  const alias = ALIASES[asked]
+  const q = alias && apps.some((a) => compact(a.name).includes(alias)) ? alias : asked
   const said = words(query)
   const tiers: ((a: InstalledApp) => boolean)[] = [
     (a) => compact(a.name) === q,
@@ -58,6 +63,40 @@ export function launchTarget(app: InstalledApp): { url: string } | { shell: stri
   return { shell: `shell:AppsFolder\\${app.id}` }
 }
 
+export interface Shortcut { name: string; target: string }
+
+/** Names in the Start menu whose program is gone (an update or uninstall can leave the shortcut behind). */
+export function deadNames(links: Shortcut[], exists: (path: string) => boolean = existsSync): Set<string> {
+  const alive = new Set<string>(), dead = new Set<string>()
+  // only a full path on a drive can be checked; everything else is given the benefit of the doubt
+  for (const l of links) (/^[a-z]:\\/i.test(l.target) && !exists(l.target) ? dead : alive).add(l.name)
+  return new Set([...dead].filter((n) => !alive.has(n)))
+}
+
+const known = new Map<string, { at: number; target: string }>()
+
+/** Reading a shortcut takes a while, so this pauses between them (the app stays responsive) and rereads only changed ones. */
+export async function startMenuLinks(roots: string[], target: (file: string) => string): Promise<Shortcut[]> {
+  const out: Shortcut[] = []
+  for (const root of roots) {
+    let files: string[]
+    try { files = readdirSync(root, { recursive: true, encoding: 'utf-8' }) } catch { continue }
+    for (const f of files) {
+      if (!/\.lnk$/i.test(f)) continue
+      const file = join(root, f)
+      try {
+        const at = statSync(file).mtimeMs
+        if (known.get(file)?.at !== at) {
+          await new Promise((r) => setTimeout(r, 5))
+          known.set(file, { at, target: target(file) })
+        }
+        out.push({ name: f.replace(/^.*[\\/]/, '').slice(0, -4), target: known.get(file)!.target })
+      } catch { /* unreadable: left alone */ }
+    }
+  }
+  return out
+}
+
 export function readStartApps(): Promise<string> {
   return new Promise((done) => {
     execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress'],
@@ -71,14 +110,15 @@ const CHOICE_MS = 60000
 export class AppLauncher {
   private apps: InstalledApp[] = []
   private choices: { apps: InstalledApp[]; until: number } | null = null
-  private o: { list: () => Promise<string>; start: (app: InstalledApp) => Promise<boolean>; now?: () => number }
+  private o: { list: () => Promise<string>; start: (app: InstalledApp) => Promise<boolean>; /** names whose program is missing */ dead?: () => Promise<Set<string>>; now?: () => number }
 
   constructor(o: AppLauncher['o']) { this.o = o }
   private now() { return (this.o.now ?? Date.now)() }
 
   async refresh() {
-    const found = parseApps(await this.o.list())
-    if (found.length) this.apps = found
+    const [raw, dead] = await Promise.all([this.o.list(), this.o.dead?.() ?? new Set<string>()])
+    const found = parseApps(raw)
+    if (found.length) this.apps = found.filter((a) => !dead.has(a.name))
   }
 
   async open(query: string): Promise<OpenResult> {
