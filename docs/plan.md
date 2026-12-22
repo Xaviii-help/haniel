@@ -211,7 +211,7 @@
 ### Task 8: Launcher and end-to-end check
 
 **Files:**
-- Create: `haniel-ui/start.cmd`, `C:\Users\Cyril Lazo\.local\bin\haniel-ui.cmd`
+- Create: `haniel-ui/start.cmd`, `%USERPROFILE%\.local\bin\haniel-ui.cmd`
 
 - [ ] **Step 1:** `start.cmd` (in `W:\Jarvis\haniel-ui`): if `curl -s -o nul -w "%{http_code}" http://127.0.0.1:8000/health` is not `200`, run `uv run --extra desktop haniel start` from `W:\Jarvis`; if `node_modules` is missing run `npm install`; then `start "" http://127.0.0.1:5199` and `npm run dev`. `haniel-ui.cmd` in `.local\bin` just calls `W:\Jarvis\haniel-ui\start.cmd`.
 - [ ] **Step 2: Verify in the browser** (server running): open `http://127.0.0.1:5199`; header shows `Online` and `qwen3.5:9b`; send "What is your name?" → `Analysing… Ns` then a 《Answer》 naming HANIEL; send "Search the web for today's top tech headline" → a `Skill [web_search] activated…` notice appears if the agent searched; vitals show numbers; reload keeps the log; toggle Deep Research and ask a question → `Searching:` notices and a `Research Report` box.

@@ -1,0 +1,12 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index dc535918..929ddb09 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -233,6 +233,7 @@ Repository = "https://github.com/open-jarvis/OpenJarvis"
+ Issues = "https://github.com/open-jarvis/OpenJarvis/issues"
+ 
+ [project.scripts]
++haniel = "openjarvis.cli:main"
+ jarvis = "openjarvis.cli:main"
+ openjarvis-eval = "openjarvis.evals.cli:main"
+ 

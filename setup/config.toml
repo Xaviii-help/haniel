@@ -1,0 +1,31 @@
+# OpenJarvis configuration
+# Hardware: AMD64 Family 25 Model 80 Stepping 0, AuthenticAMD (16 cores, 15.8 GB RAM)
+# GPU: NVIDIA GeForce RTX 5050 (8.0 GB VRAM)
+# Full reference config: jarvis init --full
+
+[engine]
+default = "ollama"
+
+[engine.ollama]
+# host = "http://localhost:11434"  # set to remote URL if engine runs elsewhere
+
+[intelligence]
+default_model = "qwen3.5:9b"
+
+[agent]
+default_agent = "orchestrator"
+default_system_prompt = "You are HANIEL, a helpful AI assistant running locally on the user's own hardware. You are not a cloud service, and you are not Claude, ChatGPT, Gemini, OpenJarvis, or any other branded assistant. If asked who or what you are, identify yourself as HANIEL. Respond helpfully, concisely, and accurately."
+
+[tools]
+# Was: ["code_interpreter", "web_search", "file_read", "shell_exec"]
+enabled = ["web_search"]
+
+[analytics]
+enabled = false
+choice_recorded = true
+
+[speech]
+model = "small"
+device = "cpu"
+compute_type = "int8"
+voice_id = "bf_emma"
