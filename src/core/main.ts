@@ -13,6 +13,11 @@ import { sendChat, streamResearch } from '../lib/api'
 import { connectEvents } from '../lib/events'
 import { ChatSession, type Activity } from './chat'
 import { mountTranscript } from './chatView'
+import { AGENTS } from '../agents/agents'
+import { needsTeam } from '../agents/plan'
+import { sourcesOf, Team, type Task } from '../agents/team'
+import { AgentsView } from '../agents/view'
+import { createDeps } from '../agents/work'
 import { IdleRelease } from './idleRelease'
 import { modelStatus, releaseModel, warmUp } from './model'
 import { appBridge, watchVisibility } from './appBridge'
@@ -40,6 +45,8 @@ let operation = 'Standing by'
 let answerTimer: ReturnType<typeof setTimeout> | undefined
 
 function setCore(s: CoreState, op: string) {
+  // the core rests only when the agents do
+  if (s === 'idle' && booted && team.active) { s = 'processing'; op = 'Agents at work' }
   coreState = s
   operation = op
   scene.setState(s)
@@ -171,7 +178,7 @@ async function skillResult(s: Skill): Promise<string> {
         ? 'Memory is online.'
         : `Memory is ${sys.memory}.${sys.memoryNote ? ` ${sys.memoryNote}.` : ''}`
     case 'calculation':
-      return 'Calculation is sealed: the calculator tool is not enabled on HANIEL’s server.'
+      return 'The Analytical agent calculates exactly. Try: “Use your analytical agent to work out 18% of 2,450”.'
     case 'diagnostics': {
       const lines = await runDiagnostics()
       await refreshSystem()
@@ -366,9 +373,10 @@ addEventListener('keydown', (e) => {
   if (keyModes[e.key]) { play('click', 0.6); setMode(keyModes[e.key]); return }
   if (e.key === 'Escape') {
     // in the desktop app, Esc with nothing open tucks HANIEL away into the tray
-    const anythingOpen = coreState === 'speaking' || recorder.recording || radial.isOpen || !holo.hidden || constellation.isShown || !volPanel.hidden
+    const anythingOpen = coreState === 'speaking' || recorder.recording || radial.isOpen || !holo.hidden || constellation.isShown || agentsView.isOpen || !volPanel.hidden
     if (!anythingOpen && app) { void app.hide(); return }
     speaker.stop()
+    if (agentsView.isOpen) { agentsView.toggle(false); agentsBtn.setAttribute('aria-pressed', 'false') }
     if (recorder.recording) { recorder.cancel(); endListening() }
     if (radial.isOpen) { radial.close(); setMode('idle') }
     holo.hidden = true
@@ -378,6 +386,7 @@ addEventListener('keydown', (e) => {
     return
   }
   if (e.key === 'n' || e.key === 'N') return toggleMemory()
+  if (e.key === 'a' || e.key === 'A') return toggleAgents()
   if (e.key === 'f' || e.key === 'F') return toggleFullscreen()
   if (e.key === 'm' || e.key === 'M') return muteBtn.click()
   if ((e.key === 'v' || e.key === 'V') && !(e.target instanceof HTMLInputElement)) return toggleVolume()
@@ -445,10 +454,13 @@ gate.addEventListener('click', async () => {
   void appBridge()?.ready()
   notify('Notice', sys.model ? 'Connection to HANIEL established.' : 'HANIEL server unreachable. Display only.', 3600)
   // while hidden, only check the server when a reply is on its way
-  setInterval(() => { if (!pageHidden || chat.busy || !sys.model) void refreshSystem() }, 5000)
+  setInterval(() => { if (!pageHidden || chat.busy || team.active || !sys.model) void refreshSystem() }, 5000)
   setInterval(() => { if (!pageHidden) void refreshModel() }, 5000)
   refreshMemory()
-  connectEvents((ev) => chat.toolEvent(ev))
+  connectEvents((ev) => {
+    if (ev.type === 'tool_call_start' && ev.data.tool === 'web_search') searchSeen = true
+    chat.toolEvent(ev)
+  })
   updateChatControls()
   if (!pageHidden) chatText.focus({ preventScroll: true })
 })
@@ -587,9 +599,74 @@ async function lookAndTalk() {
   if (!recorder.recording) dropLook() // the microphone did not start
 }
 
+// ── the agents: bigger jobs, done in the background while you carry on ──
+let searchSeen = false
+const team = new Team(
+  createDeps({ model: () => sys.model, storage: localStorage, searchWatch: { begin: () => { searchSeen = false }, happened: () => searchSeen } }),
+  { onChange: teamChanged, onDone: (t) => announce(t, t.result!), onFailed: (t) => announce(t, `I couldn't finish that task: ${t.error}.`) },
+)
+const agentsView = new AgentsView({
+  host: $('agents'), panel: $('agent-panel'), tasks: $('agent-tasks'), team,
+  center: () => scene.center, click: () => play('click', 0.5),
+})
+const agentsBtn = $<HTMLButtonElement>('agents-toggle')
+function toggleAgents() {
+  play('click', 0.5)
+  agentsView.toggle()
+  agentsBtn.setAttribute('aria-pressed', String(agentsView.isOpen))
+}
+agentsBtn.addEventListener('click', toggleAgents)
+setInterval(() => { if (!pageHidden && team.active) agentsView.render() }, 1000) // elapsed seconds
+
+let announcedPlan = ''
+function teamChanged() {
+  agentsView.render()
+  void app?.agents(AGENTS.map((a) => team.agentState(a.id)).filter((x) => x !== 'IDLE'))
+  const t = team.running
+  if (team.active && coreState === 'idle') setCore('idle', '')
+  if (!team.active && coreState === 'processing' && !chat.busy) setCore('idle', 'Standing by')
+  if (t && t.state === 'working' && announcedPlan !== t.id) {
+    announcedPlan = t.id
+    const names = [...new Set(t.steps.map((x) => AGENTS.find((a) => a.id === x.agent)!.name))]
+    const text = `On it: ${names.join(', ')} agent${names.length > 1 ? 's' : ''}. You can keep talking to me.`
+    chat.add('notice', text)
+    notify('Notice', text, 3600)
+    tellHidden(text)
+  }
+  idleRelease.touch()
+}
+
+function startTask(request: string, byVoice: boolean) {
+  chat.add('user', request)
+  play('skill')
+  scene.flare()
+  team.start(request, byVoice)
+  if (byVoice) speakAloud('On it. I will tell you when it is ready.')
+}
+
+/** Deliver a finished task, without talking over you or over another answer. */
+function announce(t: Task, text: string) {
+  if (recorder.recording || chat.busy || coreState === 'speaking' || (coreState === 'thinking' && !team.active)) { setTimeout(() => announce(t, text), 700); return }
+  const sources = t.state === 'completed' ? sourcesOf(t.steps) : []
+  const full = sources.length ? `${text}\n\n**Sources**\n${sources.map((u) => `- <${u}>`).join('\n')}` : text
+  chat.add('answer', full, t.state === 'completed' ? 'Team Report' : undefined)
+  if (pageHidden) void app?.say(t.state === 'completed' ? 'answer' : 'error', text)
+  respond(chatEl.classList.contains('collapsed') ? 'Your task is ready.' : null)
+  if (t.byVoice || voicePrefs.on) speakAloud(text)
+}
+
 async function submit(byVoice = false) {
   if (looking) return
   speaker.stop()
+  const asked = chatText.value.trim()
+  if (!screenShot && !deepResearch && sys.model && !chat.busy && needsTeam(asked) && !wantsScreen(asked)) {
+    if (byVoice) { setModeButton('idle'); setCore('idle', 'Standing by') }
+    chatText.value = ''
+    autosize()
+    updateChatControls()
+    startTask(asked, byVoice)
+    return
+  }
   if (app && !screenShot && sys.model && !chat.busy && wantsScreen(chatText.value) && !(await takeLook())) {
     if (byVoice) { setModeButton('idle'); setCore('idle', 'Standing by') }
     return
@@ -807,7 +884,7 @@ async function refreshModel() {
 /** Games get the graphics card back 30 seconds after HANIEL is done (Ollama alone would wait 5 minutes). */
 const idleRelease = new IdleRelease(
   30,
-  () => coreState !== 'idle' || chat.busy || recorder.recording || !!learning || !!warming || !!chatText.value.trim(),
+  () => coreState !== 'idle' || team.active || chat.busy || recorder.recording || !!learning || !!warming || !!chatText.value.trim(),
   () => { void releaseIdle() },
 )
 async function releaseIdle() {
@@ -836,7 +913,7 @@ modelBtn.addEventListener('click', async () => {
   if (!sys.model) return
   play('click', 0.5)
   if (modelState === 'released') return warmModel()
-  if (chat.busy) return notify('Notice', 'HANIEL is answering. Release the graphics memory once it finishes.', 3200)
+  if (chat.busy || team.active) return notify('Notice', 'HANIEL is working. Release the graphics memory once it finishes.', 3200)
   warming?.abort()
   warming = null
   modelBtn.disabled = true
@@ -1016,7 +1093,8 @@ function repeatLast() {
 function cancelAll() {
   if (recorder.recording) { recorder.cancel(); endListening(); dropLook(); tellHidden('Cancelled.'); return }
   speaker.stop()
-  if (chat.busy) { chat.cancel(); dropLook(); tellHidden('Cancelled.') }
+  if (chat.busy) { chat.cancel(); dropLook(); tellHidden('Cancelled.'); return }
+  if (team.running) { team.cancel(team.running.id); tellHidden('Task cancelled.') }
 }
 if (app) {
   // report the state afterwards, so a refused press never leaves the hidden window awake

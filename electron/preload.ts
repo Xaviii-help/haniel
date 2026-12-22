@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('haniel', {
   level: (v: number): void => ipcRenderer.send('haniel:level', Number(v)),
   /** open the main interface (asked for by voice) */
   open: (): Promise<void> => ipcRenderer.invoke('haniel:open'),
+  /** states of the agents taking part in the current task, drawn as small nodes around the core */
+  agents: (states: string[]): Promise<void> => ipcRenderer.invoke('haniel:agents', states),
   /** one picture of the screen, for the question being asked now; the core shows that it was taken */
   look: (): Promise<unknown> => ipcRenderer.invoke('haniel:look'),
   /** that picture is no longer in use */

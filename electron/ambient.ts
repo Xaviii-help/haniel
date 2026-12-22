@@ -1,6 +1,6 @@
 // Ambient Mode: decides when the floating core is on screen and what it shows. No windows in here.
 export type Kind = 'heard' | 'answer' | 'notice' | 'error'
-export interface View { state: string; bubble: { kind: Kind; text: string } | null; /** a picture of the screen is in use */ screen?: boolean }
+export interface View { state: string; bubble: { kind: Kind; text: string } | null; /** a picture of the screen is in use */ screen?: boolean; /** states of the agents at work */ agents?: string[] }
 export interface AmbientPrefs { idleOrb: 'hide' | 'show'; showBubble: boolean; bubbleSeconds: number }
 export interface OrbWindow { show: () => void; hide: () => void; render: (v: View) => void }
 
@@ -40,6 +40,13 @@ export class Ambient {
     this.failed = kind === 'error'
     this.view = { ...this.view, bubble: { kind, text } }
     this.settle()
+  }
+
+  /** Real states of the agents in the current task; empty when none. */
+  agents(states: string[]) {
+    const { agents: _was, ...rest } = this.view
+    this.view = states.length ? { ...rest, agents: states } : rest
+    this.apply()
   }
 
   /** A picture of the screen was taken (true) or is no longer in use (false). */

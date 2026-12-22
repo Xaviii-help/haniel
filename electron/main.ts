@@ -133,6 +133,7 @@ function showWindow() {
 
 function hideWindow() {
   if (!win || !win.isVisible()) return
+  win.blur() // hand the keyboard back to the program behind; hiding alone can leave it with us
   win.hide()
   win.webContents.send('haniel:hidden')
   ambient.gui(false)
@@ -316,6 +317,10 @@ if (!app.requestSingleInstanceLock()) {
     })
     ipcMain.on('haniel:level', (e, v: unknown) => {
       if (e.sender === win?.webContents && typeof v === 'number' && Number.isFinite(v)) core.level(v)
+    })
+    ipcMain.handle('haniel:agents', (e, states: unknown) => {
+      if (!fromOurPage(e) || !Array.isArray(states)) return
+      ambient.agents(states.filter((s) => ['ASSIGNED', 'WORKING', 'WAITING', 'COMPLETED', 'FAILED'].includes(s)).slice(0, 6))
     })
     ipcMain.handle('haniel:look', async (e) => {
       if (!fromOurPage(e)) return { ok: false, why: '' }

@@ -10,6 +10,7 @@ export interface HanielApp {
   say: (kind: 'heard' | 'answer' | 'notice' | 'error', text: string) => Promise<void>
   level: (v: number) => void
   open: () => Promise<void>
+  agents: (states: string[]) => Promise<void>
   look: () => Promise<{ ok: true; image: string } | { ok: false; why: string }>
   lookDone: () => Promise<void>
   onLookAndTalk: (cb: () => void) => void

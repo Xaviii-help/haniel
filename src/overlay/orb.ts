@@ -15,6 +15,7 @@ export class MiniOrb {
   private level = 0
   private levelTarget = 0
   private rot = 0
+  private agents: string[] = []
   private raf = 0
   private last = 0
   private still = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -33,6 +34,7 @@ export class MiniOrb {
   }
 
   setState(s: OrbState) { this.state = s }
+  setAgents(states: string[]) { this.agents = states }
   setLevel(v: number) { this.levelTarget = Math.min(1, Math.max(0, v)) }
 
   /** Nothing at all is drawn while the core is off screen. */
@@ -114,6 +116,19 @@ export class MiniOrb {
       const x = Math.cos(m.a) * r, y = Math.sin(m.a) * r * Math.cos(m.tilt)
       c.fillRect(x, y, m.s * 1.3, m.s * 1.3)
     }
+
+    // agents at work: one node each, joined to the core; bright while working, steady when done
+    this.agents.forEach((state, i) => {
+      const a = -Math.PI / 2 + (i / this.agents.length) * TAU + (this.still ? 0 : t * 0.25)
+      const x = Math.cos(a) * 49, y = Math.sin(a) * 46
+      const busy = state === 'WORKING', done = state === 'COMPLETED'
+      const glow = busy ? 0.75 + (this.still ? 0 : 0.25 * Math.sin(t * 6)) : done ? 0.7 : 0.3
+      c.strokeStyle = `rgba(255,214,130,${glow * 0.5})`
+      c.lineWidth = busy ? 1.2 : 0.7
+      c.beginPath(); c.moveTo(x * 0.3, y * 0.3); c.lineTo(x, y); c.stroke()
+      c.fillStyle = state === 'FAILED' ? `rgba(255,110,50,0.9)` : `rgba(255,232,170,${glow})`
+      c.beginPath(); c.arc(x, y, busy ? 4 : 2.8, 0, TAU); c.fill()
+    })
     c.restore()
   }
 }

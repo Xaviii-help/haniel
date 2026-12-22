@@ -104,6 +104,6 @@ describe('skills', () => {
       expect(['equipped', 'available', 'sealed']).toContain(s.status)
     }
     expect(SKILLS.find((s) => s.id === 'web')!.status).toBe('equipped')
-    expect(SKILLS.find((s) => s.id === 'calculation')!.status).toBe('sealed')
+    expect(SKILLS.find((s) => s.id === 'calculation')!.status).toBe('equipped')
   })
 })

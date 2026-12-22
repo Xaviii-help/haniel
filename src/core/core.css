@@ -274,3 +274,46 @@ button { font: inherit; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition: none !important; }
 }
+
+.agent-panel, .agent-tasks, .agent-panel .out, .agent-tasks .out { scrollbar-width: thin; scrollbar-color: rgba(255, 180, 70, 0.5) transparent; }
+
+/* ── agents: golden nodes joined to the core ─────── */
+.agents { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.agents svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.agents line { stroke: rgba(255, 200, 110, 0.5); stroke-width: 1.2; filter: drop-shadow(0 0 3px rgba(255, 170, 50, 0.9)); }
+.agents line[data-state='WORKING'] { stroke: #fff2cc; stroke-width: 2.6; stroke-dasharray: 5 9; animation: flow 0.9s linear infinite; }
+.agents line[data-state='COMPLETED'] { stroke: rgba(255, 215, 130, 0.75); }
+.agents line[data-state='OFF'], .agents line[data-state='FAILED'] { stroke: rgba(255, 150, 60, 0.12); }
+.agent-node {
+  position: absolute; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; pointer-events: auto; cursor: pointer;
+  border: 1px solid rgba(255, 180, 70, 0.5); background: radial-gradient(circle, rgba(80, 40, 0, 0.95), rgba(8, 3, 0, 0.92));
+  color: var(--gold); display: grid; place-items: center; text-shadow: var(--glow); animation: skill-in 0.45s ease-out both; transition: box-shadow 0.3s, border-color 0.3s;
+}
+.agent-node[hidden] { display: none; }
+.agent-node .sym { font: 23px var(--jp); line-height: 1; }
+.agent-node .nm, .agent-node .st { position: absolute; left: -38px; width: 130px; text-align: center; font: 11px var(--mono); color: var(--amber); text-shadow: 0 0 5px #000, 0 0 5px #000; }
+.agent-node .nm { top: 58px; }
+.agent-node .st { top: 72px; font-size: 9px; letter-spacing: 0.12em; opacity: 0.8; }
+.agent-node:hover, .agent-node:focus-visible, .agent-node[aria-expanded='true'] { border-color: var(--gold-hi); box-shadow: 0 0 16px rgba(255, 180, 60, 0.7); }
+.agent-node[data-state='WORKING'] { border-color: #fff0c4; box-shadow: 0 0 22px rgba(255, 190, 80, 0.95); }
+.agent-node[data-state='WORKING'] .st { color: #fff0c4; opacity: 1; }
+.agent-node[data-state='COMPLETED'] { border-color: var(--gold-hi); box-shadow: 0 0 12px rgba(255, 190, 80, 0.6); }
+.agent-node[data-state='OFF'] { opacity: 0.42; }
+.agent-node[data-state='FAILED'] { border-color: #ff7a35; color: #ff9d5c; }
+@keyframes flow { to { stroke-dashoffset: -14; } }
+
+.agent-panel, .agent-tasks { position: fixed; z-index: 5; font: 12px/1.5 var(--mono); color: var(--amber); text-shadow: 0 0 4px #000; }
+.agent-panel { right: 26px; top: 50%; transform: translateY(-50%); width: 270px; max-height: 56vh; overflow: auto; padding: 10px 14px; border-right: 1px solid var(--amber-dim); background: linear-gradient(to left, rgba(24, 10, 0, 0.8), rgba(0, 0, 0, 0.55)); }
+.agent-tasks { left: 26px; top: 50%; transform: translateY(-50%); width: 270px; max-height: 56vh; overflow: auto; padding: 10px 14px; border-left: 1px solid var(--amber-dim); background: linear-gradient(to right, rgba(24, 10, 0, 0.8), rgba(0, 0, 0, 0.55)); }
+.agent-panel .t, .agent-tasks .t { font: 14px var(--jp); color: var(--gold-hi); margin-bottom: 6px; }
+.agent-panel p, .agent-tasks p { margin: 4px 0 8px; }
+.agent-panel .close { position: absolute; top: 4px; right: 8px; background: none; border: 0; color: var(--gold); font-size: 15px; cursor: pointer; }
+.agent-panel b { color: var(--gold-hi); font-weight: 400; }
+.agent-panel .sub { margin-top: 10px; color: var(--gold); }
+.agent-panel .out, .agent-tasks .out { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.45 "Segoe UI", var(--jp); color: #ffe7bb; max-height: 200px; overflow: auto; }
+.agent-tasks .task { margin-top: 10px; }
+.agent-tasks .head { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 0; cursor: pointer; font: 12px/1.4 "Segoe UI", var(--jp); color: #ffe7bb; }
+.agent-tasks .meta, .agent-tasks .step { font-size: 10px; letter-spacing: 0.05em; color: var(--gold); }
+.agent-tasks .task[data-state='failed'] .meta { color: #ff9d5c; }
+@media (max-width: 900px) { .agent-tasks { width: 200px; } .agent-panel { width: 200px; } }
+@media (prefers-reduced-motion: reduce) { .agents line, .agent-node { animation: none !important; } }

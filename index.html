@@ -26,6 +26,7 @@
         <button type="button" class="ctl" id="mute" aria-pressed="false">Sound: on (M)</button>
         <button type="button" class="ctl" id="vol-toggle" aria-expanded="false" aria-controls="vol-panel">♪ Volume (V)</button>
         <button type="button" class="ctl" id="memory-toggle" aria-pressed="false" title="Show HANIEL's memory: the notes in W:\HANIEL Vault">✧ Memory (N)</button>
+        <button type="button" class="ctl" id="agents-toggle" aria-pressed="false" title="HANIEL's agents and their tasks">❖ Agents (A)</button>
       </div>
       <div class="model-row">
         <span id="model-line">MODEL —</span>
@@ -66,7 +67,7 @@
     </section>
 
     <section class="hud hud-br" aria-hidden="true">
-      <div>KEYS 1–4 · F · M · V · T TALK · / CHAT · ESC</div>
+      <div>KEYS 1–4 · F · M · V · T TALK · A AGENTS · / CHAT · ESC</div>
       <div class="dim">hover the glyphs · click the rings</div>
     </section>
 
@@ -74,6 +75,9 @@
     <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
     <div id="holo" class="holo" role="dialog" aria-label="Ring information" hidden></div>
     <div id="radial" class="radial" hidden></div>
+    <div id="agents" class="agents" role="group" aria-label="HANIEL's agents" hidden></div>
+    <aside id="agent-panel" class="agent-panel" aria-label="Agent details" hidden></aside>
+    <aside id="agent-tasks" class="agent-tasks" aria-label="Tasks" hidden></aside>
 
     <section class="chat" id="chat" aria-label="Conversation with HANIEL">
       <div class="chat-head" id="chat-head">

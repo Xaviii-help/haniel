@@ -36,8 +36,8 @@ export const SKILLS: Skill[] = [
   },
   {
     id: 'calculation', name: 'Calculation', jp: '演算', symbol: '算',
-    description: 'Exact arithmetic with a calculator tool instead of estimating.',
-    status: 'sealed',
+    description: 'Exact arithmetic with a calculator, used by the Analytical agent.',
+    status: 'equipped',
   },
   {
     id: 'reasoning', name: 'Reasoning', jp: '思考加速', symbol: '理',

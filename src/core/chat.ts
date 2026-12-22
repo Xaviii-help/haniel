@@ -43,6 +43,13 @@ export class ChatSession {
     this.update((prev) => [...prev, makeEntry('notice', text, { tone })])
   }
 
+  /** Adds a finished entry from outside a normal request, such as a report from the agents. */
+  add(kind: 'user' | 'answer' | 'notice', text: string, label?: string) {
+    // stays above the live "Analysing…" line if a question is being answered meanwhile
+    const entry = makeEntry(kind, text, label ? { label } : {})
+    this.update((prev) => { const live = prev.findIndex((e) => e.pending); return live < 0 ? [...prev, entry] : [...prev.slice(0, live), entry, ...prev.slice(live)] })
+  }
+
   /** Returns false when nothing was sent (empty, no model, or already busy). */
   send(raw: string, model: string | null, deepResearch: boolean): boolean {
     const text = raw.trim()

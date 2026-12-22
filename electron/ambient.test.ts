@@ -87,3 +87,11 @@ test('the core says so for as long as a picture of the screen is in use', () => 
   a.screen(false); a.state('speaking')
   expect(seen.view!.screen).toBeFalsy()
 })
+
+test('agents at work travel with the view and disappear when they are done', () => {
+  const { a, seen } = setup()
+  a.state('processing'); a.agents(['WORKING', 'WAITING'])
+  expect(seen.view!.agents).toEqual(['WORKING', 'WAITING'])
+  a.agents([])
+  expect(seen.view!.agents).toBeUndefined()
+})
