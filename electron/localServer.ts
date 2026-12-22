@@ -7,13 +7,14 @@ import { extname, join, normalize, resolve, sep } from 'node:path'
 import type { Vault } from '../server/vault.ts'
 import { handleVault } from '../server/vaultPlugin.ts'
 
-export type RouteKind = 'api' | 'ollama' | 'vault' | 'static'
+export type RouteKind = 'api' | 'ollama' | 'vault' | 'persona' | 'static'
 
 export function routeFor(url: string): { kind: RouteKind; path: string } {
   const at = (prefix: string) => url === prefix || url.startsWith(prefix + '/') || url.startsWith(prefix + '?')
   if (at('/v1') || at('/api') || at('/health')) return { kind: 'api', path: url }
   if (at('/ollama')) return { kind: 'ollama', path: url.slice('/ollama'.length) || '/' }
   if (at('/vault')) return { kind: 'vault', path: url.slice('/vault'.length) || '/' }
+  if (url === '/persona') return { kind: 'persona', path: url }
   return { kind: 'static', path: url }
 }
 
@@ -23,7 +24,7 @@ const TYPES: Record<string, string> = {
   '.woff2': 'font/woff2', '.wav': 'audio/wav', '.webm': 'audio/webm', '.mp3': 'audio/mpeg',
 }
 
-export interface LocalServerOptions { distDir: string; apiTarget: string; ollamaTarget: string; vault: Vault }
+export interface LocalServerOptions { distDir: string; apiTarget: string; ollamaTarget: string; vault: Vault; /** HANIEL's personality file (SOUL.md) */ personaFile?: string }
 
 function serveStatic(root: string, path: string, res: ServerResponse) {
   let rel: string
@@ -60,6 +61,14 @@ export function createLocalServer(o: LocalServerOptions): Server {
     if (r.kind === 'ollama') return proxy(o.ollamaTarget, r.path, req, res)
     if (r.kind === 'vault') { req.url = r.path; void handleVault(o.vault, req, res); return }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; res.end(); return }
+    if (r.kind === 'persona') {
+      // read fresh each time, so edits to the personality apply at once
+      if (!o.personaFile || !existsSync(o.personaFile)) { res.statusCode = 404; res.end(); return }
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      createReadStream(o.personaFile).pipe(res)
+      return
+    }
     serveStatic(root, r.path, res)
   })
   // the live skill feed is a WebSocket: hand the raw connection to HANIEL's server

@@ -114,6 +114,14 @@ export class SphereScene {
     this.raf = requestAnimationFrame(this.frame)
   }
 
+  /** Draw nothing at all while the main interface is closed. */
+  setPaused(on: boolean): void {
+    cancelAnimationFrame(this.raf)
+    if (on) return
+    this.last = performance.now()
+    this.raf = requestAnimationFrame(this.frame)
+  }
+
   destroy(): void {
     cancelAnimationFrame(this.raf)
     removeEventListener('resize', this.resize)

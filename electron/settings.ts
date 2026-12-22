@@ -1,8 +1,9 @@
 // App settings: a small JSON file in Electron's user-data folder, validated field by field.
 import { readFileSync, writeFileSync } from 'node:fs'
+import type { Corner, Point } from './overlay.ts'
 
 export interface Settings {
-  /** Electron accelerator that shows/hides the main window, e.g. "Alt+Space" */
+  /** Electron accelerator that opens/closes the main interface, e.g. "Ctrl+Alt+G" */
   showHotkey: string
   /** starts listening, and stops it (then HANIEL answers out loud), even with the window hidden */
   voiceHotkey: string
@@ -10,20 +11,34 @@ export interface Settings {
   cancelHotkey: string
   /** stops HANIEL talking */
   stopSpeechHotkey: string
+  /** says the last answer again */
+  repeatHotkey: string
   /** start the tray at Windows login */
   startWithWindows: boolean
   /** seconds after login before HANIEL's server is started (keeps login fast) */
   serverDelaySeconds: number
+  /** screen corner for the floating core */
+  orbCorner: Corner
+  /** where it was dragged to (its centre), or null for the corner */
+  orbPosition: Point | null
+  /** between questions: hide the core, or keep a calm one on screen */
+  idleOrb: 'hide' | 'show'
+  /** show what was heard and answered next to the core */
+  showBubble: boolean
+  /** how long the text stays after HANIEL finishes */
+  bubbleSeconds: number
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  showHotkey: 'Alt+Space', voiceHotkey: 'Ctrl+Alt+V', cancelHotkey: 'Ctrl+Alt+X', stopSpeechHotkey: 'Ctrl+Alt+S',
+  showHotkey: 'Ctrl+Alt+G', voiceHotkey: 'Ctrl+Alt+V', cancelHotkey: 'Ctrl+Alt+X', stopSpeechHotkey: 'Ctrl+Alt+S', repeatHotkey: 'Ctrl+Alt+R',
   startWithWindows: true, serverDelaySeconds: 60,
+  orbCorner: 'bottom-right', orbPosition: null, idleOrb: 'hide', showBubble: true, bubbleSeconds: 8,
 }
 
-const HOTKEYS = ['showHotkey', 'voiceHotkey', 'cancelHotkey', 'stopSpeechHotkey'] as const
+const HOTKEYS = ['showHotkey', 'voiceHotkey', 'cancelHotkey', 'stopSpeechHotkey', 'repeatHotkey'] as const
+const CORNERS: readonly unknown[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
 /** used only when both the chosen key and the default are already taken by another action */
-const SPARE_KEYS = ['Ctrl+Alt+F7', 'Ctrl+Alt+F8', 'Ctrl+Alt+F9', 'Ctrl+Alt+F10']
+const SPARE_KEYS = ['Ctrl+Alt+F7', 'Ctrl+Alt+F8', 'Ctrl+Alt+F9', 'Ctrl+Alt+F10', 'Ctrl+Alt+F11']
 
 const MODIFIERS = new Set(['alt', 'shift', 'ctrl', 'control', 'command', 'cmd', 'commandorcontrol', 'cmdorctrl', 'super', 'meta', 'altgr', 'option'])
 
@@ -37,7 +52,11 @@ function validHotkey(v: unknown): v is string {
 }
 
 export function parseSettings(raw: unknown): Settings {
-  const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const o = { ...(raw && typeof raw === 'object' ? raw : {}) } as Record<string, unknown>
+  // before Ambient Mode (no repeat key yet) Alt+Space was the default: don't keep opening the window with it
+  if (!('repeatHotkey' in o) && o.showHotkey === 'Alt+Space') delete o.showHotkey
+  const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+  const pos = o.orbPosition as Partial<Point> | null | undefined
   const delay = typeof o.serverDelaySeconds === 'number' && Number.isFinite(o.serverDelaySeconds) && o.serverDelaySeconds >= 0
     ? Math.min(600, Math.round(o.serverDelaySeconds)) : DEFAULT_SETTINGS.serverDelaySeconds
   const used = new Set<string>()
@@ -51,6 +70,11 @@ export function parseSettings(raw: unknown): Settings {
     ...keys,
     startWithWindows: typeof o.startWithWindows === 'boolean' ? o.startWithWindows : DEFAULT_SETTINGS.startWithWindows,
     serverDelaySeconds: delay,
+    orbCorner: CORNERS.includes(o.orbCorner) ? (o.orbCorner as Corner) : DEFAULT_SETTINGS.orbCorner,
+    orbPosition: pos && num(pos.x) && num(pos.y) ? { x: Math.round(pos.x), y: Math.round(pos.y) } : null,
+    idleOrb: o.idleOrb === 'show' ? 'show' : 'hide',
+    showBubble: typeof o.showBubble === 'boolean' ? o.showBubble : DEFAULT_SETTINGS.showBubble,
+    bubbleSeconds: num(o.bubbleSeconds) ? Math.min(60, Math.max(2, Math.round(o.bubbleSeconds))) : DEFAULT_SETTINGS.bubbleSeconds,
   }
 }
 

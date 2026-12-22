@@ -23,4 +23,4 @@ foreach ($lnk in $targets) {
   $s.Save()
   Write-Host "Shortcut: $lnk"
 }
-Write-Host 'Done. Start HANIEL from the Start Menu or desktop; it then starts with Windows on its own.'
+Write-Host 'Done. Start HANIEL from the Start Menu or desktop: it runs in the background. Ctrl+Alt+V talks to it.'

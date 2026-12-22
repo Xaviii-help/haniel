@@ -21,6 +21,7 @@ export default defineConfig({
       '/ollama': { target: 'http://127.0.0.1:11434', rewrite: (path) => path.replace(/^\/ollama/, '') },
     },
   },
+  build: { rollupOptions: { input: { main: 'index.html', overlay: 'overlay.html' } } },
   test: {
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',

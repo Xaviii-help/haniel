@@ -1,7 +1,13 @@
-// HANIEL desktop app: tray, global hotkey, quiet start with Windows, and the page in a borderless window.
+// HANIEL desktop app. Ambient Mode is the default: tray, global hotkeys and the floating core.
+// The main interface is one hidden window that holds the voice, chat and memory code; it only
+// appears when asked for, and the floating core only shows what that one page is doing.
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, screen, session, shell, Tray, type IpcMainInvokeEvent } from 'electron'
 import type { Server } from 'node:http'
+import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { Ambient, isKind } from './ambient.ts'
+import { CoreWindow } from './coreWindow.ts'
+import type { Corner } from './overlay.ts'
 import { openVault } from '../server/vaultPlugin.ts'
 import { sameOrigin } from './permissions.ts'
 import { orbPng, trayLook, type TrayLook } from './icon.ts'
@@ -9,7 +15,7 @@ import { ensureServer, loginArgs, stopServer } from './launcher.ts'
 import { createLocalServer } from './localServer.ts'
 import { loadSettings, saveSettings, type Settings } from './settings.ts'
 
-const PORT = 5199
+const PORT = Number(process.env.HANIEL_PORT) || 5199 // another port only for testing beside the real app
 const ORIGIN = `http://127.0.0.1:${PORT}`
 const API = 'http://127.0.0.1:8000'
 const OLLAMA = 'http://127.0.0.1:11434'
@@ -21,10 +27,11 @@ let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let settings: Settings
 let settingsFile = ''
-let startedServer = false
 let quitting = false
 let localServer: Server | null = null
-let showOnReady = true
+let showOnReady = false
+let core: CoreWindow
+let ambient: Ambient
 let pageReady = false
 let pending: string[] = [] // hotkey actions waiting for the page to finish booting
 let look: TrayLook = 'idle'
@@ -101,34 +108,43 @@ function setLook(next: TrayLook, tip: string) {
   tray?.setImage(nativeImage.createFromBuffer(orbPng(32, next)))
 }
 
+/** Opens the main interface. Only ever called because the user asked for it. */
 function showWindow() {
   if (!win) { ensureWindow(true); return } // shows itself once loaded
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
   win.webContents.send('haniel:shown')
+  ambient.gui(true)
 }
 
 function hideWindow() {
   if (!win || !win.isVisible()) return
   win.hide()
   win.webContents.send('haniel:hidden')
+  ambient.gui(false)
 }
 
 function toggleWindow() {
-  if (win?.isVisible() && win.isFocused()) hideWindow()
+  // it is always on top, so visible means in front (isFocused() is not reliable right after opening)
+  if (win?.isVisible() && !win.isMinimized()) hideWindow()
   else showWindow()
 }
 
-async function releaseGpu() {
+async function unloadModel(): Promise<boolean> {
   try {
-    const info = await (await fetch(`${API}/v1/info`)).json() as { model?: string }
-    if (!info.model) return
-    await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: info.model, keep_alive: 0 }) })
-    tray?.displayBalloon({ title: 'HANIEL', content: 'Graphics memory released.', iconType: 'none' })
+    const wait = () => AbortSignal.timeout(5000)
+    const info = await (await fetch(`${API}/v1/info`, { signal: wait() })).json() as { model?: string }
+    if (!info.model) return false
+    return (await fetch(`${OLLAMA}/api/generate`, { method: 'POST', body: JSON.stringify({ model: info.model, keep_alive: 0 }), signal: wait() })).ok
   } catch {
-    tray?.displayBalloon({ title: 'HANIEL', content: 'Could not reach Ollama to release the model.', iconType: 'warning' })
+    return false
   }
+}
+
+async function releaseGpu() {
+  if (await unloadModel()) ambient.say('notice', 'Graphics memory released.')
+  else ambient.say('error', 'Could not reach Ollama to release the model.')
 }
 
 function applyLoginItem() {
@@ -139,25 +155,63 @@ function applyLoginItem() {
   })
 }
 
-function buildTray() {
-  tray = new Tray(nativeImage.createFromBuffer(orbPng(32)))
-  tray.setToolTip('HANIEL')
-  tray.on('click', () => toggleWindow())
-  const menu = () => Menu.buildFromTemplate([
-    { label: `Show HANIEL\t${settings.showHotkey}`, click: () => showWindow() },
-    { label: `Talk to HANIEL\t${settings.voiceHotkey}`, click: voiceToggle },
+/** Change settings from the menu: saved and applied at once. */
+function change(patch: Partial<Settings>) {
+  settings = { ...settings, ...patch }
+  saveSettings(settingsFile, settings)
+  core.reposition()
+  ambient.refresh()
+  tray?.setContextMenu(trayMenu())
+}
+
+const stopSpeaking = () => { if (win) toPage('haniel:stop-speech') }
+function repeatLast() {
+  toPage('haniel:repeat')
+  win?.webContents.setBackgroundThrottling(false)
+}
+
+const CORNERS: [Corner, string][] = [['top-left', 'Top left'], ['top-right', 'Top right'], ['bottom-left', 'Bottom left'], ['bottom-right', 'Bottom right']]
+
+function trayMenu(): Menu {
+  return Menu.buildFromTemplate([
+    { label: `Open Main Interface\t${settings.showHotkey}`, click: () => showWindow() },
+    { type: 'separator' },
+    { label: `Activate HANIEL\t${settings.voiceHotkey}`, click: voiceToggle },
+    { label: `Stop Speaking\t${settings.stopSpeechHotkey}`, click: stopSpeaking },
+    { label: `Repeat Last Response\t${settings.repeatHotkey}`, click: repeatLast },
     { label: 'Release GPU', click: () => void releaseGpu() },
     { type: 'separator' },
     {
-      label: 'Start with Windows', type: 'checkbox', checked: settings.startWithWindows,
-      click: (item) => { settings.startWithWindows = item.checked; saveSettings(settingsFile, settings); applyLoginItem() },
+      label: 'Settings', submenu: [
+        {
+          label: 'Core position', submenu: CORNERS.map(([corner, label]) => ({
+            label, type: 'radio' as const, checked: !settings.orbPosition && settings.orbCorner === corner,
+            click: () => change({ orbCorner: corner, orbPosition: null }),
+          })),
+        },
+        { label: 'Keep core visible when idle', type: 'checkbox', checked: settings.idleOrb === 'show', click: (m) => change({ idleOrb: m.checked ? 'show' : 'hide' }) },
+        { label: 'Show answers as text', type: 'checkbox', checked: settings.showBubble, click: (m) => change({ showBubble: m.checked }) },
+        {
+          label: 'Text stays for', submenu: [5, 8, 15, 30].map((s) => ({
+            label: `${s} seconds`, type: 'radio' as const, checked: settings.bubbleSeconds === s, click: () => change({ bubbleSeconds: s }),
+          })),
+        },
+        { type: 'separator' },
+        { label: 'Start with Windows', type: 'checkbox', checked: settings.startWithWindows, click: (m) => { change({ startWithWindows: m.checked }); applyLoginItem() } },
+        { label: 'Open settings file (hotkeys)', click: () => void shell.openPath(settingsFile) },
+      ],
     },
     { label: 'Open memory vault', click: () => void shell.openPath(vault.root) },
-    { label: 'Open settings file', click: () => void shell.openPath(settingsFile) },
     { type: 'separator' },
-    { label: 'Quit HANIEL', click: () => app.quit() },
+    { label: 'Exit Application', click: () => app.quit() },
   ])
-  tray.setContextMenu(menu())
+}
+
+function buildTray() {
+  tray = new Tray(nativeImage.createFromBuffer(orbPng(32)))
+  tray.setToolTip('HANIEL')
+  tray.on('click', () => tray?.popUpContextMenu())
+  tray.setContextMenu(trayMenu())
 }
 
 function registerHotkeys() {
@@ -166,7 +220,8 @@ function registerHotkeys() {
     ['showHotkey', settings.showHotkey, toggleWindow],
     ['voiceHotkey', settings.voiceHotkey, voiceToggle],
     ['cancelHotkey', settings.cancelHotkey, () => { if (win) toPage('haniel:cancel') }],
-    ['stopSpeechHotkey', settings.stopSpeechHotkey, () => { if (win) toPage('haniel:stop-speech') }],
+    ['stopSpeechHotkey', settings.stopSpeechHotkey, stopSpeaking],
+    ['repeatHotkey', settings.repeatHotkey, repeatLast],
   ]
   // a key another program already owns can't be registered: say which, once
   const taken = keys.filter(([, key, fn]) => !globalShortcut.register(key, fn)).map(([name, key]) => `${key} (${name})`)
@@ -179,9 +234,11 @@ function registerHotkeys() {
   }
 }
 
+const greeting = () => `I'm here. Press ${settings.voiceHotkey} to talk to me.`
+
 function listen(): Promise<boolean> {
   return new Promise((resolveListen) => {
-    localServer = createLocalServer({ distDir: join(UI_ROOT, 'dist'), apiTarget: API, ollamaTarget: OLLAMA, vault })
+    localServer = createLocalServer({ distDir: join(UI_ROOT, 'dist'), apiTarget: API, ollamaTarget: OLLAMA, vault, personaFile: join(homedir(), '.openjarvis', 'SOUL.md') })
     localServer.once('error', () => resolveListen(false))
     localServer.listen(PORT, '127.0.0.1', () => resolveListen(true))
   })
@@ -190,7 +247,7 @@ function listen(): Promise<boolean> {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => showWindow())
+  app.on('second-instance', () => { ambient?.say('notice', greeting()) })
   app.on('window-all-closed', () => { /* stays in the tray */ })
 
   app.whenReady().then(async () => {
@@ -214,36 +271,49 @@ if (!app.requestSingleInstanceLock()) {
     // the check (not the request) is what lets the page see microphone names in the picker
     session.defaultSession.setPermissionCheckHandler((_wc, permission, origin) => permission === 'media' && sameOrigin(origin, ORIGIN))
 
+    core = new CoreWindow({
+      origin: ORIGIN,
+      place: () => ({ position: settings.orbPosition, corner: settings.orbCorner }),
+      onMoved: (center) => change({ orbPosition: center }),
+      onClick: voiceToggle,
+      onMenu: () => trayMenu().popup(),
+    })
+    ambient = new Ambient(core, () => settings)
+    ambient.start()
+
     ipcMain.handle('haniel:hide', (e) => { if (fromOurPage(e)) hideWindow() })
     ipcMain.handle('haniel:ready', (e) => {
       if (!fromOurPage(e)) return
       pageReady = true
+      if (win?.isVisible()) win.webContents.send('haniel:shown')
       for (const ch of pending.splice(0)) win?.webContents.send(ch)
     })
     ipcMain.handle('haniel:state', (e, state: unknown) => {
       const t = fromOurPage(e) ? trayLook(state) : null
       if (!t) return
       setLook(t.look, t.tip)
+      ambient.state(state as string)
       win?.webContents.setBackgroundThrottling(!t.awake)
     })
-    // a short message from HANIEL while its window is out of sight (e.g. "I didn't catch that")
-    ipcMain.handle('haniel:notice', (e, text: unknown) => {
-      if (!fromOurPage(e) || typeof text !== 'string' || !text.trim()) return
-      if (win?.isVisible() && win.isFocused()) return
-      tray?.displayBalloon({ title: 'HANIEL', content: text.slice(0, 200), iconType: 'none' })
+    // text for the bubble beside the floating core
+    ipcMain.handle('haniel:say', (e, kind: unknown, text: unknown) => {
+      if (fromOurPage(e) && isKind(kind) && typeof text === 'string' && text.trim()) ambient.say(kind, text.slice(0, 2000))
     })
+    ipcMain.on('haniel:level', (e, v: unknown) => {
+      if (e.sender === win?.webContents && typeof v === 'number' && Number.isFinite(v)) core.level(v)
+    })
+    ipcMain.handle('haniel:open', (e) => { if (fromOurPage(e)) showWindow() })
 
     buildTray()
     applyLoginItem()
     registerHotkeys()
 
-    if (STARTUP) {
-      // at login: tray only, then the server after a pause so Windows finishes starting first
-      setTimeout(() => { void ensureServer(JARVIS_ROOT, API, OLLAMA, log).then((s) => { startedServer ||= s }) }, settings.serverDelaySeconds * 1000)
-    } else {
-      startedServer = await ensureServer(JARVIS_ROOT, API, OLLAMA, log)
-      showWindow()
-    }
+    // Ambient Mode: nothing opens. The services start, and the hidden page gets ready to listen.
+    core.prepare()
+    if (STARTUP) await new Promise((r) => setTimeout(r, settings.serverDelaySeconds * 1000)) // let Windows finish starting
+    else ambient.say('notice', greeting())
+    await ensureServer(JARVIS_ROOT, API, OLLAMA, log)
+    ensureWindow(false)
   })
 
   app.on('before-quit', (e) => {
@@ -251,9 +321,8 @@ if (!app.requestSingleInstanceLock()) {
     quitting = true
     globalShortcut.unregisterAll()
     localServer?.close()
-    if (startedServer) {
-      e.preventDefault()
-      void stopServer(JARVIS_ROOT, log).finally(() => app.exit(0))
-    }
+    // leaving ends HANIEL completely: its server stops and the model leaves the graphics card
+    e.preventDefault()
+    void Promise.allSettled([unloadModel(), stopServer(JARVIS_ROOT, log)]).finally(() => app.exit(0))
   })
 }

@@ -74,6 +74,7 @@ export class Constellation {
   private shown = false
   private fade = 0
   private raf = 0
+  private paused = false
   private canvas: HTMLCanvasElement
   private events: ConstellationEvents
   private center: () => { cx: number; cy: number; R: number }
@@ -108,6 +109,13 @@ export class Constellation {
     }
   }
 
+  /** Draw nothing while the main interface is closed. */
+  setPaused(on: boolean) {
+    this.paused = on
+    cancelAnimationFrame(this.raf)
+    this.raf = on ? 0 : requestAnimationFrame(this.frame)
+  }
+
   /** Light up notes HANIEL just recalled or saved. */
   light(ids: string[]) {
     const now = performance.now()
@@ -117,7 +125,7 @@ export class Constellation {
   show(on: boolean) {
     this.shown = on
     this.canvas.style.pointerEvents = on ? 'auto' : 'none'
-    if (!this.raf) this.raf = requestAnimationFrame(this.frame)
+    if (!this.raf && !this.paused) this.raf = requestAnimationFrame(this.frame)
   }
 
   private radius() {

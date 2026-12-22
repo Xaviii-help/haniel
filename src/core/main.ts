@@ -20,8 +20,12 @@ import { Constellation } from './constellation'
 import { fetchGraph, isKnown, learnFacts, mightHoldFacts, parseRemember, readNote, rememberFact, searchMemory, withMemory, type MemoryHit, type MemoryNode } from './memory'
 import type { ChatMessage } from '../lib/conversation'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
-import { duckMusic, isMuted } from './sound'
+import { duckMusic, isMuted, setAmbient, setSpeaker } from './sound'
+import { appCommand, asSpoken, directChat, fetchPersona, routeToAgent } from './quick'
 
+const app = appBridge()
+/** the main interface is closed (in the app it starts that way: Ambient Mode) */
+let pageHidden = app ? true : document.hidden
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const canvas = $<HTMLCanvasElement>('c')
 const scene = new SphereScene(canvas)
@@ -315,7 +319,7 @@ volPanel.querySelectorAll<HTMLInputElement>('input[data-vol]').forEach((input) =
 function toggleVolume() {
   volPanel.hidden = !volPanel.hidden
   volToggle.setAttribute('aria-expanded', String(!volPanel.hidden))
-  if (!volPanel.hidden) void listMics()
+  if (!volPanel.hidden) { void listMics(); void listSpeakers() }
 }
 
 // microphones: names are only visible once the page has been allowed to use the mic
@@ -327,6 +331,21 @@ async function listMics() {
   mics.forEach((m, i) => micSelect.add(new Option(m.label || `Microphone ${i + 1}`, m.deviceId)))
   micSelect.value = mics.some((m) => m.deviceId === voicePrefs.mic) ? voicePrefs.mic : ''
 }
+// where HANIEL is heard: headphones, speakers, or whatever Windows uses
+const speakerSelect = $<HTMLSelectElement>('speaker-select')
+async function listSpeakers() {
+  let outs: MediaDeviceInfo[] = []
+  try { outs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications') } catch { /* none listed */ }
+  speakerSelect.replaceChildren(new Option('Speaker: system default', ''))
+  outs.forEach((m, i) => speakerSelect.add(new Option(m.label || `Speaker ${i + 1}`, m.deviceId)))
+  speakerSelect.value = outs.some((m) => m.deviceId === voicePrefs.speaker) ? voicePrefs.speaker : ''
+}
+async function applySpeaker() {
+  if (await setSpeaker(voicePrefs.speaker)) return
+  await setSpeaker('') // unplugged: use the Windows default rather than going silent
+  notify('Warning', 'The chosen speaker is not available. Using the Windows default.', 4200)
+}
+speakerSelect.addEventListener('change', () => { voicePrefs.speaker = speakerSelect.value; saveVoicePrefs(); void applySpeaker() })
 micSelect.addEventListener('change', () => { voicePrefs.mic = micSelect.value; saveVoicePrefs() })
 volToggle.addEventListener('click', () => { play('click', 0.5); toggleVolume() })
 
@@ -396,7 +415,9 @@ gate.addEventListener('click', async () => {
   gate.classList.add('booting')
   document.documentElement.requestFullscreen?.().catch(() => {})
   await startAudio()
-  play('connect')
+  if (pageHidden) setAmbient(true)
+  else play('connect')
+  void applySpeaker()
 
   bootLine('《Notice》 Initialising core…')
   for (let i = 1; i <= 20; i++) {
@@ -408,7 +429,7 @@ gate.addEventListener('click', async () => {
   await refreshSystem()
   await wait(250)
   bootLine(`Core model: ${sys.model ?? 'unavailable'}`, !!sys.model)
-  warmModel() // start loading it into graphics memory now, while you get ready to ask
+  if (!pageHidden) warmModel() // start loading it into graphics memory now, while you get ready to ask
   await wait(250)
   bootLine(`Memory: ${sys.memory}`)
   await wait(300)
@@ -422,12 +443,12 @@ gate.addEventListener('click', async () => {
   void appBridge()?.ready()
   notify('Notice', sys.model ? 'Connection to HANIEL established.' : 'HANIEL server unreachable. Display only.', 3600)
   // while hidden, only check the server when a reply is on its way
-  setInterval(() => { if (!document.hidden || chat.busy) void refreshSystem() }, 5000)
-  setInterval(() => { if (!document.hidden) void refreshModel() }, 5000)
+  setInterval(() => { if (!pageHidden || chat.busy || !sys.model) void refreshSystem() }, 5000)
+  setInterval(() => { if (!pageHidden) void refreshModel() }, 5000)
   refreshMemory()
   connectEvents((ev) => chat.toolEvent(ev))
   updateChatControls()
-  chatText.focus({ preventScroll: true })
+  if (!pageHidden) chatText.focus({ preventScroll: true })
 })
 
 // ── chat ────────────────────────────────────────────────────────────
@@ -467,6 +488,7 @@ function onActivity(a: Activity) {
       clearInterval(elapsedTimer)
       refreshModel()
       learnInBackground(a.text)
+      if (pageHidden) void app?.say('answer', a.text)
       respond(chatEl.classList.contains('collapsed') ? a.text.slice(0, 160) + (a.text.length > 160 ? '…' : '') : null)
       if (voicePrefs.on || replyByVoice) speakAloud(a.text)
       replyByVoice = false
@@ -474,7 +496,7 @@ function onActivity(a: Activity) {
     case 'error':
       clearInterval(elapsedTimer)
       respond(a.text, 'Warning')
-      tellHidden(a.text)
+      tellHidden(a.text, 'error')
       replyByVoice = false
       break
   }
@@ -515,8 +537,8 @@ function autosize() {
 
 function submit(byVoice = false) {
   speaker.stop()
-  if (!chat.send(chatText.value, sys.model, deepResearch)) return
-  replyByVoice = byVoice
+  replyByVoice = byVoice // set first: the request is built while it is being sent
+  if (!chat.send(chatText.value, sys.model, deepResearch)) { replyByVoice = false; return }
   play('click', 0.6)
   chatText.value = ''
   autosize()
@@ -546,12 +568,12 @@ updateChatControls()
 // ── voice: talk to HANIEL (Whisper) and hear it answer (Kokoro), both on this PC ──
 const VOICE_KEY = 'haniel-voice-v1'
 const VOICES = ['bf_emma', 'bf_isabella', 'af_heart', 'af_bella', 'bm_george']
-const voicePrefs: { on: boolean; voice: string; mic: string } = (() => {
+const voicePrefs: { on: boolean; voice: string; mic: string; speaker: string } = (() => {
   try {
     const v = JSON.parse(localStorage.getItem(VOICE_KEY) ?? '{}')
-    return { on: v.on === true, voice: VOICES.includes(v.voice) ? v.voice : 'bf_emma', mic: typeof v.mic === 'string' ? v.mic : '' }
+    return { on: v.on === true, voice: VOICES.includes(v.voice) ? v.voice : 'bf_emma', mic: typeof v.mic === 'string' ? v.mic : '', speaker: typeof v.speaker === 'string' ? v.speaker : '' }
   } catch {
-    return { on: false, voice: 'bf_emma', mic: '' }
+    return { on: false, voice: 'bf_emma', mic: '', speaker: '' }
   }
 })()
 const saveVoicePrefs = () => { try { localStorage.setItem(VOICE_KEY, JSON.stringify(voicePrefs)) } catch { /* not remembered */ } }
@@ -572,13 +594,14 @@ const speaker = new Speaker({ synth: httpSynth, play: webAudioPlay }, {
     duckMusic(false)
     if (coreState === 'speaking') { setModeButton('idle'); setCore('idle', 'Standing by') }
   },
-  onError: (m) => notify('Warning', `Voice unavailable: ${m}`, 4000),
+  onError: (m) => { notify('Warning', `Voice unavailable: ${m}`, 4000); tellHidden(`Voice unavailable: ${m}`, 'error') },
 })
 const recorder = new Recorder()
 
 /** Speak, but say so when nothing would be heard: a silent voice looks exactly like a broken one. */
 function speakAloud(text: string) {
   const v = getVolumes()
+  if (pageHidden && (isMuted() || v.voice === 0 || v.master === 0)) tellHidden('My sound is muted. Open the main interface to turn it up.')
   if (isMuted()) notify('Warning', 'Sound is muted, so HANIEL’s voice is silent. Press M to unmute.', 4200)
   else if (v.voice === 0 || v.master === 0) notify('Warning', 'Voice volume is at 0. Raise it in ♪ Volume (V).', 4200)
   speaker.speak(text, voicePrefs.voice)
@@ -624,17 +647,32 @@ async function finishListening() {
   setModeButton('thinking')
   setCore('thinking', 'Transcribing speech')
   let text = ''
+  let failed = false
   try {
     text = await transcribe(blob)
   } catch (err) {
-    notify('Warning', `Could not transcribe: ${err instanceof Error ? err.message : 'unknown error'}`, 4200)
+    const why = `Could not transcribe: ${err instanceof Error ? err.message : 'unknown error'}`
+    notify('Warning', why, 4200)
+    tellHidden(why, 'error')
+    failed = true
   }
   if (!text) {
     if (coreState === 'thinking' && !chat.busy) { setModeButton('idle'); setCore('idle', 'Standing by') }
+    if (failed) return
     notify('Notice', 'I did not catch that, Master.', 2600)
     tellHidden('I did not catch that.')
     return
   }
+  const command = app && appCommand(text)
+  if (command) {
+    setModeButton('idle')
+    setCore('idle', 'Standing by')
+    if (command === 'open') void app.open()
+    if (command === 'close') void app.hide()
+    if (command === 'repeat') repeatLast()
+    return
+  }
+  if (pageHidden) void app?.say('heard', text)
   chatText.value = text
   autosize()
   updateChatControls()
@@ -642,18 +680,21 @@ async function finishListening() {
 }
 
 async function toggleListening(manual = false) {
-  console.info('[haniel] talk toggle:', recorder.recording ? 'stop' : 'start', manual ? '(hotkey)' : '(button)', 'hidden:', document.hidden)
+  console.info('[haniel] talk toggle:', recorder.recording ? 'stop' : 'start', manual ? '(hotkey)' : '(button)', 'hidden:', pageHidden)
   if (recorder.recording) return finishListening()
   if (chat.busy) { tellHidden('Still working on your last question.'); return }
-  if (!sys.model) { tellHidden('HANIEL’s server is not ready yet.'); return }
+  if (!sys.model) await refreshSystem()
+  if (!sys.model) { tellHidden('HANIEL’s server is not ready yet. Try again in a moment.', 'error'); return }
+  if (recorder.recording) return // a second press while the server was being checked
   speaker.stop()
   try {
     await recorder.start(() => { finishListening() }, { manual, deviceId: voicePrefs.mic, onDead: micSilent })
   } catch {
     notify('Warning', 'Microphone unavailable. Allow microphone access for this page and try again.', 5000)
-    tellHidden('Microphone unavailable.')
+    tellHidden('Microphone unavailable.', 'error')
     return
   }
+  void warmModel() // loads while you are still talking
   play('click', 0.5)
   chatMic.setAttribute('aria-pressed', 'true')
   clearTimeout(answerTimer)
@@ -664,8 +705,12 @@ chatMic.addEventListener('click', () => { toggleListening() })
 
 // the core swells with whichever voice is sounding
 ;(function meter() {
-  scene.setAudioLevel(recorder.recording ? recorder.level : voiceLevel())
-  requestAnimationFrame(meter)
+  const level = recorder.recording ? recorder.level : voiceLevel()
+  if (!pageHidden) { scene.setAudioLevel(level); requestAnimationFrame(meter); return }
+  // main interface closed: only the floating core needs it, and only while someone is talking
+  const talking = recorder.recording || (coreState as CoreState) === 'speaking'
+  if (talking) app?.level(level)
+  setTimeout(meter, talking ? 50 : 300)
 })()
 
 // ── the core model in graphics memory: load early, release for games ──
@@ -808,7 +853,10 @@ async function sendChatWithMemory(model: string, messages: ChatMessage[], signal
       setCore(coreState, `Recalling: ${hits[0].title}`)
     }
   }
-  return sendChat(model, withMemory(messages, hits, saved), signal)
+  // simple questions: straight to the model. Live information: the agent, which can search the web.
+  const prompt = withMemory(replyByVoice ? asSpoken(messages) : messages, hits, saved)
+  if (routeToAgent(messages)) return sendChat(model, prompt, signal)
+  return directChat(model, prompt, signal, await fetchPersona())
 }
 
 /** After an answer: ask the model, in a separate request, what is worth remembering, and save new facts. */
@@ -840,20 +888,29 @@ async function learnInBackground(answer: string) {
 }
 
 // ── desktop app: no click to awaken, and rest completely while hidden ──
-const app = appBridge()
-let pageHidden = document.hidden
 function restAudio() {
   // music stops while hidden; a sentence being spoken, or the mic, is allowed to finish first
   if (pageHidden && coreState !== 'speaking' && !recorder.recording) void audioContext()?.suspend()
 }
 watchVisibility({
-  hidden: () => { pageHidden = true; restAudio() },
+  hidden: () => {
+    pageHidden = true
+    setAmbient(true)
+    scene.setPaused(true)
+    constellation.setPaused(true)
+    restAudio()
+  },
   shown: () => {
     pageHidden = false
+    setAmbient(false)
+    scene.setPaused(false)
+    constellation.setPaused(false)
+    if (booted) void warmModel()
     void audioContext()?.resume()
     if (booted) { void refreshSystem(); void refreshModel(); chatText.focus({ preventScroll: true }) }
   },
 })
+if (pageHidden) { scene.setPaused(true); constellation.setPaused(true) }
 setInterval(restAudio, 2000) // catches the end of a sentence spoken while hidden
 if (app) {
   document.body.classList.add('in-app')
@@ -865,9 +922,18 @@ if (app) {
 }
 
 // ── voice hotkeys (desktop app): talk to HANIEL without showing the window ──
-/** While the window is out of sight, short messages go to the tray instead. */
-function tellHidden(text: string) {
-  if (pageHidden) void appBridge()?.notice(text)
+/** While the main interface is closed, short messages appear beside the floating core instead. */
+function tellHidden(text: string, kind: 'notice' | 'error' = 'notice') {
+  if (pageHidden) void app?.say(kind, text)
+}
+/** Say the last answer again, from the conversation itself. */
+function repeatLast() {
+  if (recorder.recording || chat.busy) return
+  const last = [...chat.log].reverse().find((e) => e.kind === 'answer')
+  if (!last) { notify('Notice', 'There is no answer to repeat yet.', 2400); tellHidden('There is no answer to repeat yet.'); return }
+  speaker.stop()
+  if (pageHidden) void app?.say('answer', last.text)
+  speakAloud(last.text)
 }
 function cancelAll() {
   if (recorder.recording) { recorder.cancel(); endListening(); tellHidden('Cancelled.'); return }
@@ -879,6 +945,7 @@ if (app) {
   app.onVoiceToggle(() => { if (booted) void toggleListening(true).finally(() => app.setState(coreState)); else void app.setState(coreState) })
   app.onCancel(() => cancelAll())
   app.onStopSpeech(() => speaker.stop())
+  app.onRepeat(() => { if (booted) repeatLast() })
 }
 
 /** The mic sends nothing at all: stop, and say which mic and where to pick another. */
@@ -889,5 +956,5 @@ function micSilent(name: string) {
   endListening()
   const text = `${name} isn't sending any sound (another program may be holding it). Pick another microphone in ♪ Volume → Microphone.`
   notify('Warning', text, 8000)
-  tellHidden(text)
+  tellHidden(text, 'error')
 }

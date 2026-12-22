@@ -1,0 +1,28 @@
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; user-select: none; font-family: "Segoe UI", "Noto Sans JP", sans-serif; }
+#orb { position: fixed; width: 128px; height: 128px; cursor: grab; }
+#orb:active { cursor: grabbing; }
+#c { width: 128px; height: 128px; display: block; }
+[data-h='left'] #orb { left: 0; } [data-h='right'] #orb { right: 0; }
+[data-v='top'] #orb { top: 0; } [data-v='bottom'] #orb { bottom: 0; }
+
+#label {
+  position: absolute; left: 0; right: 0; bottom: 2px; text-align: center; white-space: nowrap;
+  font: 600 9px ui-monospace, Consolas, monospace; letter-spacing: 0.18em; color: #ffdf9a; text-shadow: 0 0 4px #000, 0 0 2px #000;
+}
+#label.mic::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%;
+  background: #ff4a32; box-shadow: 0 0 6px #ff4a32; vertical-align: 0;
+}
+#label.error { color: #ff9d5c; }
+
+#bubble {
+  position: fixed; box-sizing: border-box; max-width: 254px; max-height: 236px; overflow: hidden; padding: 9px 13px 10px;
+  border: 1px solid rgba(255, 190, 90, 0.42); border-radius: 14px; background: rgba(12, 7, 1, 0.88);
+  color: #ffecc8; font-size: 13px; line-height: 1.42; overflow-wrap: anywhere;
+}
+#bubble[hidden] { display: none; }
+[data-h='left'] #bubble { left: 128px; } [data-h='right'] #bubble { right: 128px; }
+[data-v='top'] #bubble { top: 14px; } [data-v='bottom'] #bubble { bottom: 14px; }
+#kind { font-size: 10px; letter-spacing: 0.08em; color: #ffb84d; margin-bottom: 3px; }
+#bubble.heard #text { color: #d9bd8a; font-style: italic; }
+#bubble.error { border-color: rgba(255, 120, 50, 0.7); }

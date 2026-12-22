@@ -7,7 +7,10 @@ export interface HanielApp {
   onHidden: (cb: () => void) => void
   ready: () => Promise<void>
   setState: (state: string) => Promise<void>
-  notice: (text: string) => Promise<void>
+  say: (kind: 'heard' | 'answer' | 'notice' | 'error', text: string) => Promise<void>
+  level: (v: number) => void
+  open: () => Promise<void>
+  onRepeat: (cb: () => void) => void
   onVoiceToggle: (cb: () => void) => void
   onCancel: (cb: () => void) => void
   onStopSpeech: (cb: () => void) => void
@@ -20,11 +23,13 @@ export function appBridge(): HanielApp | null {
 }
 
 /**
- * Calls `hidden` / `shown` once per real change, whether the browser (page visibility) or the
- * desktop app (window hidden to the tray) reports it first. Returns a function that stops watching.
+ * Calls `hidden` / `shown` once per real change. In the desktop app only the app itself is trusted:
+ * the page starts hidden, and its own visibility flag is wrong while the window is kept awake for
+ * voice. Returns a function that stops watching.
  */
 export function watchVisibility(h: { hidden: () => void; shown: () => void }): () => void {
-  let isHidden = document.hidden
+  const app = appBridge()
+  let isHidden = app ? true : document.hidden
   let active = true
   const set = (hidden: boolean) => {
     if (!active || hidden === isHidden) return
@@ -32,9 +37,8 @@ export function watchVisibility(h: { hidden: () => void; shown: () => void }): (
     if (hidden) h.hidden()
     else h.shown()
   }
-  const onVis = () => set(document.hidden)
+  const onVis = () => { if (!app) set(document.hidden) }
   document.addEventListener('visibilitychange', onVis)
-  const app = appBridge()
   app?.onHidden(() => set(true))
   app?.onShown(() => set(false))
   return () => { active = false; document.removeEventListener('visibilitychange', onVis) }

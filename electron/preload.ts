@@ -11,8 +11,13 @@ contextBridge.exposeInMainWorld('haniel', {
   ready: (): Promise<void> => ipcRenderer.invoke('haniel:ready'),
   /** the core's state, for the tray icon (the app ignores anything it doesn't know) */
   setState: (state: string): Promise<void> => ipcRenderer.invoke('haniel:state', String(state)),
-  /** a short message shown by the tray while the window is out of sight */
-  notice: (text: string): Promise<void> => ipcRenderer.invoke('haniel:notice', String(text).slice(0, 200)),
+  /** text for the floating core's bubble: what was heard, the answer, a notice or a problem */
+  say: (kind: string, text: string): Promise<void> => ipcRenderer.invoke('haniel:say', String(kind), String(text).slice(0, 2000)),
+  /** loudness of the voice being heard or spoken, 0..1 */
+  level: (v: number): void => ipcRenderer.send('haniel:level', Number(v)),
+  /** open the main interface (asked for by voice) */
+  open: (): Promise<void> => ipcRenderer.invoke('haniel:open'),
+  onRepeat: (cb: () => void): void => { ipcRenderer.on('haniel:repeat', () => cb()) },
   onVoiceToggle: (cb: () => void): void => { ipcRenderer.on('haniel:voice-toggle', () => cb()) },
   onCancel: (cb: () => void): void => { ipcRenderer.on('haniel:cancel', () => cb()) },
   onStopSpeech: (cb: () => void): void => { ipcRenderer.on('haniel:stop-speech', () => cb()) },

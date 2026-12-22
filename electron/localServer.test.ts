@@ -115,3 +115,8 @@ test('the live skill feed (a WebSocket) is passed through both ways', async () =
   expect(reply).toContain('101 Switching Protocols')
   expect(reply).toContain('echo:ping')
 })
+
+test('the personality file has its own route', () => {
+  expect(routeFor('/persona').kind).toBe('persona')
+  expect(routeFor('/persona/../x').kind).toBe('static')
+})

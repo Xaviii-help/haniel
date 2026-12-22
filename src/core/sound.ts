@@ -18,7 +18,8 @@ let volumes: Volumes = loadVolumes()
 // per-group levels, applied on both the dry and the reverb path
 const groupNodes: Record<Group, GainNode[]> = { music: [], effects: [], voice: [] }
 let ducked = false
-const groupLevel = (g: Group) => toGain(volumes[g]) * (g === 'music' && ducked ? 0.35 : 1)
+let ambient = false
+const groupLevel = (g: Group) => toGain(volumes[g]) * (g !== 'music' ? 1 : ambient ? 0 : ducked ? 0.35 : 1)
 const groupWet: Partial<Record<Group, GainNode>> = {}
 const groupDry: Partial<Record<Group, GainNode>> = {}
 const masterLevel = () => (muted ? 0 : toGain(volumes.master))
@@ -247,6 +248,20 @@ export function voiceOutput(): { ctx: AudioContext; input: AudioNode; analyser: 
   analyser.fftSize = 512
   analyser.connect(bus(0.12, 'voice'))
   return { ctx: ac, input: analyser, analyser }
+}
+
+/** Ambient Mode (main interface closed): voice and cues only, never music over a game. */
+export function setAmbient(on: boolean): void {
+  ambient = on
+  if (!ac) return
+  for (const n of groupNodes.music) n.gain.setTargetAtTime(groupLevel('music'), ac.currentTime, on ? 0.05 : 0.6)
+}
+
+/** Play everything through this device ('' = the Windows default). False if it is not available. */
+export async function setSpeaker(deviceId: string): Promise<boolean> {
+  const ctx = ac as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null
+  if (!ctx?.setSinkId) return !deviceId
+  try { await ctx.setSinkId(deviceId); return true } catch { return false }
 }
 
 /** Lower the background music while HANIEL speaks. */

@@ -85,3 +85,15 @@ already goes out to You.com/DuckDuckGo through OpenJarvis.
 - Chat log and sound/voice settings start fresh in the app (browser storage isn't readable); the
   vault is shared. Only one of app / browser version can run at a time (both use port 5199).
 - Window: borderless, centred, ~80% of the screen, on top while shown; F still goes full screen.
+
+## Ambient Mode (2026-12-22): the default experience
+
+- Starting HANIEL opens nothing. The floating core is the interface; the main interface opens only from
+  the tray, its own hotkey (`showHotkey`, Ctrl+Alt+G) or by voice ("open the main interface").
+- One engine: the hidden main page (`src/core/main.ts`) owns mic, chat, memory and speech in both modes.
+  `electron/ambient.ts` decides when the core shows and what it says; `electron/coreWindow.ts` is its
+  window (never focusable, click-through except on the orb); `src/overlay/` only draws.
+- `src/core/quick.ts` routes simple questions straight to the local model and live-information ones to
+  the web-searching agent. Direct answers are not counted in the server's token statistics.
+- While the main interface is closed its sphere, constellation and music are off.
+- Exit stops HANIEL's server and unloads the model. Ollama itself keeps running: other programs may use it.

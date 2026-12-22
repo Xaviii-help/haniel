@@ -10,7 +10,7 @@ export default defineConfig({
     target: 'node22',
     minify: false,
     rollupOptions: {
-      input: { main: 'electron/main.ts', preload: 'electron/preload.ts', writeIcon: 'electron/writeIcon.ts' },
+      input: { main: 'electron/main.ts', preload: 'electron/preload.ts', overlayPreload: 'electron/overlayPreload.ts', writeIcon: 'electron/writeIcon.ts' },
       external: ['electron', ...builtinModules, ...builtinModules.map((m) => `node:${m}`)],
       output: { format: 'cjs', entryFileNames: '[name].cjs' },
     },
