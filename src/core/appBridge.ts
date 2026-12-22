@@ -13,6 +13,10 @@ export interface HanielApp {
   agents: (states: string[]) => Promise<void>
   /** opens an installed app by name; `choosing` when answering "which one?" */
   openApp: (name: string, choosing: boolean) => Promise<{ status: 'opened' | 'failed' | 'choose'; names: string[] } | { status: 'none' }>
+  /** controls the music or video that is open on this PC */
+  media: (action: 'play' | 'pause' | 'next' | 'previous', spotify: boolean) => Promise<{ ok: true; app: string; title: string; artist: string; changed: boolean } | { ok: false; why: 'none' | 'refused' | 'failed' }>
+  /** shows a search in Spotify; false when Spotify can't be opened */
+  searchSpotify: (query: string) => Promise<boolean>
   look: () => Promise<{ ok: true; image: string } | { ok: false; why: string }>
   lookDone: () => Promise<void>
   onLookAndTalk: (cb: () => void) => void

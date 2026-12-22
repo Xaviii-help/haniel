@@ -27,7 +27,7 @@ import { fetchGraph, isKnown, learnFacts, mightHoldFacts, parseRemember, readNot
 import type { ChatMessage } from '../lib/conversation'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
 import { duckMusic, isMuted, setAmbient, setSpeaker } from './sound'
-import { appCommand, asSpoken, directChat, fetchPersona, openRequest, routeToAgent, wantsScreen } from './quick'
+import { appCommand, asSpoken, directChat, fetchPersona, mediaRequest, openRequest, type MediaRequest, routeToAgent, wantsScreen } from './quick'
 
 const app = appBridge()
 /** the main interface is closed (in the app it starts that way: Ambient Mode) */
@@ -687,23 +687,53 @@ async function openApps(asked: string, byVoice: boolean): Promise<boolean> {
   if (result.status === 'none') text = / and /i.test(request!.query)
     ? 'I can open apps, but only in a request of their own. Ask me for one thing at a time.'
     : `I can't find an app called ${request!.query} in your Start menu.`
+  answerDirectly(asked, text, byVoice)
+  return true
+}
+
+/** An answer from the app itself, without the model. */
+function answerDirectly(asked: string, text: string, byVoice: boolean) {
   // the model started loading when the talk key was pressed, but this doesn't need it
   if (warming) { warming.abort(); warming = null; void releaseAll().then((ok) => { if (ok) setModelState('released') }); idleRelease.touch() }
   chat.add('user', asked)
   chat.add('answer', text)
-  if (pageHidden) void app.say('answer', text)
+  if (pageHidden) void app?.say('answer', text)
   respond(chatEl.classList.contains('collapsed') ? text : null)
   if (byVoice || voicePrefs.on) speakAloud(text)
-  return true
+}
+
+/** "Pause", "next song", "play … on Spotify". */
+async function controlMusic(asked: string, m: MediaRequest, byVoice: boolean) {
+  if (!app) return
+  if (m.action === 'search') {
+    const ok = await app.searchSpotify(m.query)
+    return answerDirectly(asked, ok ? `Here's ${m.query} on Spotify. Press play on the one you want.` : 'I could not open Spotify.', byVoice)
+  }
+  const r = await app.media(m.action, m.spotify)
+  let text: string
+  if (r.ok) {
+    const song = r.title ? `${r.title}${r.artist ? ` by ${r.artist}` : ''}` : ''
+    if (m.action === 'pause') text = `Paused${r.app ? ` ${r.app}` : ''}.`
+    else if (m.action === 'play') text = `Playing ${song || r.app || 'now'}.`
+    else if (r.changed && song) text = `Now playing ${song}.`
+    else text = m.action === 'next' ? 'I asked for the next one, but the song did not change. Spotify Free limits skips.' : 'Back to the start of this one. Ask again for the song before it.'
+  } else {
+    text = { none: 'Nothing is open that I can control. Say “play music” and I will open Spotify.', refused: `The player did not ${m.action === 'pause' ? 'pause' : m.action === 'play' ? 'start playing' : 'skip'}.`, failed: 'I could not reach the music controls.' }[r.why]
+  }
+  answerDirectly(asked, text, byVoice)
 }
 
 async function submit(byVoice = false) {
   if (looking) return
   speaker.stop()
   const asked = chatText.value.trim()
-  if (asked && !screenShot && !chat.busy && (choosingApp || openRequest(asked))) {
-    chatText.value = '' // taken now, so a second Enter can't open it twice
-    if (await openApps(asked, byVoice)) { autosize(); updateChatControls(); return }
+  const music = app && asked && !screenShot && !chat.busy ? mediaRequest(asked) : null
+  if (asked && !screenShot && !chat.busy && (choosingApp || music || openRequest(asked))) {
+    chatText.value = '' // taken now, so a second Enter can't do it twice
+    // "play Valheim" is a game before it is a song
+    const done = music?.sure ? (await controlMusic(asked, music, byVoice), true)
+      : await openApps(asked, byVoice) || (music ? (await controlMusic(asked, music, byVoice), true) : false)
+    if (done) { autosize(); updateChatControls(); return }
     chatText.value = asked
   }
   if (!screenShot && !deepResearch && sys.model && !chat.busy && needsTeam(asked) && !wantsScreen(asked)) {

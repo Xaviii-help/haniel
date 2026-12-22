@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { appCommand, asSpoken, directChat, needsAgent, routeToAgent, wantsScreen, openRequest } from './quick'
+import { appCommand, asSpoken, directChat, needsAgent, routeToAgent, wantsScreen, mediaRequest, openRequest } from './quick'
 
 test('everyday questions go straight to the model', () => {
   for (const q of ["What's 25 times 36?", "What's the square root of 144?", 'What does this word mean: ephemeral?', 'How many minutes are in 3.5 hours?', 'Explain a null pointer error', 'Tell me a joke'])
@@ -76,4 +76,26 @@ test('requests to open an app are recognised, ordinary sentences are not', () =>
   expect(openRequest('start a timer for five minutes')).toBeNull()
   for (const q of ['How do I open Discord?', 'open a bank account for me', 'open my mind', 'What is OBS?', 'run through the plan with me and tell me what you think about it', 'open'])
     expect(openRequest(q), q).toBeNull()
+})
+
+test('music requests are understood the way people say them', () => {
+  const m = (q: string) => mediaRequest(q)
+  for (const q of ['Pause.', 'pause the music', 'Haniel, stop the music please', 'pause Spotify']) expect(m(q)?.action, q).toBe('pause')
+  for (const q of ['resume', 'play music', 'play some music on Spotify', 'play something in Spotify', 'Play Spotify', 'continue the song']) expect(m(q)?.action, q).toBe('play')
+  for (const q of ['next', 'skip this song', 'next track', 'play the next song', 'skip']) expect(m(q)?.action, q).toBe('next')
+  for (const q of ['previous song', 'go back to the last song', 'play the previous track']) expect(m(q)?.action, q).toBe('previous')
+  expect(m('pause Spotify')).toEqual({ action: 'pause', spotify: true, sure: true })
+  expect(m('pause')).toEqual({ action: 'pause', spotify: false, sure: true })
+})
+
+test('a song by name becomes a search; without "Spotify" it is only a guess, so an app of that name goes first', () => {
+  expect(mediaRequest('Play Blinding Lights on Spotify')).toEqual({ action: 'search', query: 'Blinding Lights', spotify: true, sure: true })
+  expect(mediaRequest('search Spotify for The Weeknd')).toEqual({ action: 'search', query: 'The Weeknd', spotify: true, sure: true })
+  expect(mediaRequest('can you play me a song by Ben&Ben')).toEqual({ action: 'search', query: 'Ben&Ben', spotify: false, sure: false })
+  expect(mediaRequest('play Valheim')).toEqual({ action: 'search', query: 'Valheim', spotify: false, sure: false })
+})
+
+test('ordinary sentences are left alone', () => {
+  for (const q of ['stop', 'play a game with me', 'play chess with me', "let's play", 'What song should I listen to?', 'how do I pause a game?', 'what is next', 'play along', 'open Spotify', 'next week I have an exam', 'continue'])
+    expect(mediaRequest(q), q).toBeNull()
 })

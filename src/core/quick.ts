@@ -37,11 +37,42 @@ export function appCommand(text: string): AppCommand | null {
   return null
 }
 
+/** The request without the greeting and politeness around it. */
+const plainRequest = (text: string) => text.trim().replace(/[.!?]+$/, '')
+  .replace(/^(hey |ok |okay )?(haniel[, ]+)?((can|could|would|will) you )?(please )?/i, '')
+  .replace(/([, ]+(for me|please|haniel|now))+$/i, '')
+
+export type MediaRequest = { spotify: boolean; /** surely about music */ sure: boolean } & (
+  { action: 'play' | 'pause' | 'next' | 'previous' } | { action: 'search'; query: string })
+
+const SONG = '(music|songs?|tracks?|playback|video|playlist)'
+const PLAYER_COMMANDS: [RegExp, 'play' | 'pause' | 'next' | 'previous'][] = [
+  [new RegExp(`^(pause( (it|((the|my|this) )?${SONG}))?|stop ((the|my|this) )?${SONG})$`, 'i'), 'pause'],
+  [new RegExp(`^((resume|unpause)( (it|((the|my) )?${SONG}))?|(play|continue|start) ((the|my|some) )?${SONG}|play (something|anything))$`, 'i'), 'play'],
+  [new RegExp(`^((next|skip)( ((the|this|that) )?(one|${SONG}))?|(play|skip to) the next (one|${SONG}))$`, 'i'), 'next'],
+  [new RegExp(`^((play |go back to )?(the )?(previous|last) (one|${SONG})|go back (one|a) ${SONG})$`, 'i'), 'previous'],
+]
+
+/** "Pause", "next song", "play Blinding Lights on Spotify". */
+export function mediaRequest(text: string): MediaRequest | null {
+  const t = plainRequest(text)
+  const named = /^(pause|stop|resume|play|continue) spotify$/i.exec(t)
+  if (named) return { action: /^(pause|stop)$/i.test(named[1]) ? 'pause' : 'play', spotify: true, sure: true }
+  const inSpotify = t.replace(/ (on|in|from|with|using) spotify$/i, '')
+  const spotify = inSpotify !== t
+  for (const [re, action] of PLAYER_COMMANDS) if (re.test(inSpotify)) return { action, spotify, sure: true }
+
+  const find = /^search spotify for (.+)$/i.exec(t)?.[1] ?? (spotify ? /^(?:search(?: for)?|find|look (?:up|for)) (.+)$/i.exec(inSpotify)?.[1] : undefined)
+  if (find) return { action: 'search', query: find, spotify: true, sure: true }
+  const song = /^(?:play|put on) (.+)$/i.exec(inSpotify)?.[1].replace(/^(me )?((a|the|some) )?(song|songs|track|music) (by|called|named|from) /i, '').replace(/^me /i, '')
+  if (!song || song.split(/\s+/).length > 12) return null
+  if (!spotify && (/^(a|an|along|around|with|it|this|that|dead|nice)\b/i.test(song) || /\b(with (me|you|us)|games?)$/i.test(song))) return null
+  return { action: 'search', query: song, spotify, sure: spotify }
+}
+
 /** "Open Discord": the app's name, and whether opening something is surely what is meant. */
 export function openRequest(text: string): { query: string; sure: boolean } | null {
-  const t = text.trim().replace(/[.!?]+$/, '')
-    .replace(/^(hey |ok |okay )?(haniel[, ]+)?((can|could|would|will) you )?(please )?/i, '')
-    .replace(/([, ]+(for me|please|haniel|now))+$/i, '')
+  const t = plainRequest(text)
   const m = /^(open|launch|fire up|start|run|play)( up)? (?:the )?(.+?)(?: (?:app|application|program))?$/i.exec(t)
   if (!m) return null
   const query = m[3].trim()

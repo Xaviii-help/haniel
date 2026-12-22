@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { AppLauncher, deadNames, launchTarget, readStartApps, startMenuLinks } from './apps.ts'
+import { isMediaAction, MediaControl, runScript, spotifySearch } from './media.ts'
 import { Ambient, isKind } from './ambient.ts'
 import { CoreWindow } from './coreWindow.ts'
 import type { Corner } from './overlay.ts'
@@ -64,6 +65,7 @@ const launcher = new AppLauncher({
     }
   },
 })
+const media = new MediaControl({ run: runScript, openSpotify: async () => (await launcher.open('Spotify')).status === 'opened' })
 
 // sounds and speech may start without a click: the app is summoned on purpose
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
@@ -355,6 +357,12 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('haniel:open-app', async (e, name: unknown, choosing: unknown) => {
       if (!fromOurPage(e) || typeof name !== 'string') return { status: 'none' }
       return choosing === true ? launcher.choose(name) : launcher.open(name)
+    })
+    ipcMain.handle('haniel:media', async (e, action: unknown, spotify: unknown) =>
+      fromOurPage(e) && isMediaAction(action) ? media.do(action, spotify === true) : { ok: false, why: 'failed' })
+    ipcMain.handle('haniel:search-spotify', async (e, query: unknown) => {
+      const url = fromOurPage(e) && typeof query === 'string' ? spotifySearch(query) : null
+      return url ? shell.openExternal(url).then(() => true, () => false) : false
     })
     ipcMain.handle('haniel:look', async (e) => {
       if (!fromOurPage(e)) return { ok: false, why: '' }
