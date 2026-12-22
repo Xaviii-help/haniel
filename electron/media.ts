@@ -23,8 +23,8 @@ function Wait-Op($op, $type) { $t = $asTask.MakeGenericMethod($type).Invoke($nul
 $Manager = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
 $Props = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
 function Get-Song($s) { try { Wait-Op ($s.TryGetMediaPropertiesAsync()) $Props } catch { $null } }
-# versions of a song can share a title, so the album and length count too
-function Get-Key($s, $song) { "$($song.Title)|$($song.Artist)|$($song.AlbumTitle)|$([int]$s.GetTimelineProperties().EndTime.TotalSeconds)" }
+# versions of a song can share a title, so the album counts too (not the length: it changes before the title does)
+function Get-Key($song) { "$($song.Title)|$($song.Artist)|$($song.AlbumTitle)" }
 function Out-Result($r) { $r | ConvertTo-Json -Compress; exit }
 $m = Wait-Op ($Manager::RequestAsync()) $Manager`
 
@@ -37,7 +37,7 @@ $spotify = @($all | Where-Object { $_.SourceAppUserModelId -match 'spotify' })
 $current = $m.GetCurrentSession()
 $s = if ($action -ne 'play' -and $playing.Count) { $playing[0] } elseif ($spotify.Count) { $spotify[0] } elseif ($all.Count -and $current) { $current } else { $null }
 if (-not $s) { Out-Result @{ ok = $false; why = 'none' } }
-$before = Get-Key $s (Get-Song $s)
+$before = Get-Key (Get-Song $s)
 $op = switch ($action) { 'play' { $s.TryPlayAsync() } 'pause' { $s.TryPauseAsync() } 'next' { $s.TrySkipNextAsync() } 'previous' { $s.TrySkipPreviousAsync() } }
 $done = Wait-Op $op ([bool])
 if ($action -eq 'pause') { foreach ($o in ($playing | Select-Object -Skip 1)) { [void](Wait-Op ($o.TryPauseAsync()) ([bool])) } }
@@ -47,11 +47,17 @@ $after = $null
 for ($i = 0; $i -lt 20; $i++) {
   Start-Sleep -Milliseconds 150
   $status = "$($s.GetPlaybackInfo().PlaybackStatus)"; $after = Get-Song $s
-  if ($action -in 'play', 'pause') { if ($status -eq $want) { break } } elseif ($after.Title -and (Get-Key $s $after) -ne $before) { break }
+  if ($action -in 'play', 'pause') { if ($status -eq $want) { break } } elseif ($after.Title -and (Get-Key $after) -ne $before) { break }
 }
 if (-not $done -or ($action -eq 'play' -and $status -ne 'Playing') -or ($action -eq 'pause' -and $status -eq 'Playing')) { Out-Result @{ ok = $false; why = 'refused' } }
 $app = switch -regex ($s.SourceAppUserModelId) { 'spotify' { 'Spotify' } 'chrome' { 'Chrome' } 'edge' { 'Edge' } 'brave' { 'Brave' } default { '' } }
-Out-Result @{ ok = $true; app = $app; title = "$($after.Title)"; artist = "$($after.Artist)"; changed = ((Get-Key $s $after) -ne $before) }`
+Out-Result @{ ok = $true; app = $app; title = "$($after.Title)"; artist = "$($after.Artist)"; changed = ((Get-Key $after) -ne $before) }`
+}
+
+/** The search page to pick from. Among songs only, or a single with five remixes on it could come first. */
+export function songSearch(query: string): string | null {
+  const link = spotifySearch(query)
+  return link && !/\b(playlist|album|mix|radio)\b/i.test(query) ? `${link}:tracks` : link
 }
 
 /**
@@ -73,6 +79,21 @@ function Get-PlayButtons {
 }
 function Get-Names($b) { ($b | ForEach-Object { $_.Current.Name -replace '^\\S+ ', '' }) -join '|' }
 $words = @([regex]::Matches($song.ToLower(), '[\\p{L}\\p{N}]+') | ForEach-Object Value | Select-Object -Unique)
+$walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+$isLink = New-Object Windows.Automation.PropertyCondition($Element::ControlTypeProperty, [Windows.Automation.ControlType]::Hyperlink)
+$versions = 'instrumental|karaoke|piano|cover|remix|acoustic|live|slowed|sped|nightcore|lofi|hour|tribute|version|acapella|cappella|8d'
+function Get-Words($t) { @([regex]::Matches("$t".ToLower(), '[\\p{L}\\p{N}]+') | ForEach-Object Value | Select-Object -Unique) }
+function Get-Odd($t) { @(Get-Words $t | Where-Object { $_ -match "^($versions)$" -and $words -notcontains $_ }).Count }
+# how well a result fits: words found in its title and artists, less for versions nobody asked for, earlier first
+function Get-Score($b, $rank) {
+  $title = $b.Current.Name -replace '^\\S+ ', ''
+  $by = ''
+  try { $row = $walker.GetParent($walker.GetParent($walker.GetParent($b))); $by = @($row.FindAll('Descendants', $isLink) | ForEach-Object { $_.Current.Name }) -join ' ' } catch { }
+  $have = Get-Words "$title $by"
+  $hit = @($words | Where-Object { $have -contains $_ }).Count / [Math]::Max(1, $words.Count)
+  $odd = Get-Odd $title
+  [pscustomobject]@{ Button = $b; By = $by; Odd = $odd; Hit = $hit; Score = $hit - 0.3 * [Math]::Min($odd, 2) - 0.01 * $rank }
+}
 $front = [HWin]::GetForegroundWindow(); $spot = Get-Window
 $wasMin = $spot -ne [IntPtr]::Zero -and [HWin]::IsIconic($spot)
 $old = if ($spot -ne [IntPtr]::Zero) { Get-Names @(Get-PlayButtons) } else { '' }
@@ -84,8 +105,10 @@ while ($clock.Elapsed.TotalSeconds -lt $limit -and -not $pick) {
   $buttons = @(Get-PlayButtons); $names = Get-Names $buttons
   # the same list twice in a row means the page has settled; an unchanged page may be a repeated search
   if ($buttons.Count -and $names -eq $last -and ($names -ne $old -or $clock.Elapsed.TotalSeconds -gt 3)) {
-    $pick = $buttons | Where-Object { $n = $_.Current.Name.ToLower(); @($words | Where-Object { $n.Contains($_) }).Count -ge [Math]::Ceiling($words.Count / 2) } | Select-Object -First 1
-    # an artist's songs don't carry the artist's name: take the top one, but only from the new page
+    $rank = 0
+    $ranked = @($buttons | Select-Object -First 25 | ForEach-Object { Get-Score $_ ($rank++) } | Sort-Object Score -Descending)
+    if ($ranked[0].Hit -ge 0.5) { $pick = $ranked[0].Button }
+    # nothing fits by name (a misheard title): Spotify's own top result, but only from the new page
     if (-not $pick -and $names -ne $old -and $clock.Elapsed.TotalSeconds -gt 4) { $pick = $buttons[0] }
   }
   $last = $names
@@ -93,7 +116,7 @@ while ($clock.Elapsed.TotalSeconds -lt $limit -and -not $pick) {
 $found = [bool]$pick
 $m = Wait-Op ($Manager::RequestAsync()) $Manager
 $s = @($m.GetSessions() | Where-Object { $_.SourceAppUserModelId -match 'spotify' })[0]
-$before = if ($s) { Get-Key $s (Get-Song $s) } else { '' }
+$before = if ($s) { Get-Key (Get-Song $s) } else { '' }
 if ($found -and $pick.Current.Name -like 'Play *') { try { $pick.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { $found = $false } }
 # showing the search brought Spotify forward: hand the screen back
 $spot = Get-Window
@@ -108,7 +131,17 @@ for ($i = 0; $i -lt 25; $i++) {
   if ($s -and "$($s.GetPlaybackInfo().PlaybackStatus)" -eq 'Playing') {
     $now = Get-Song $s
     # Windows still reports the previous song for a moment; the same title for long means it really is the same song
-    if ((Get-Key $s $now) -eq $before -and $i -lt 15) { continue }
+    if ((Get-Key $now) -eq $before -and $i -lt 15) { continue }
+    Start-Sleep -Milliseconds 400; $now = Get-Song $s
+    # Spotify sometimes lists a song under its plain name and then plays the instrumental: try the same artist's next match, once
+    if ($ranked -and $ranked[0].Button -eq $pick -and -not $ranked[0].Odd -and (Get-Odd $now.Title)) {
+      $next = $ranked | Select-Object -Skip 1 | Where-Object { $_.By -eq $ranked[0].By -and -not $_.Odd -and $_.Hit -ge $ranked[0].Hit } | Select-Object -First 1
+      $ranked = $null
+      if ($next) {
+        $before = Get-Key $now
+        try { $next.Button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); $i = 0; continue } catch { }
+      }
+    }
     Out-Result @{ ok = $true; app = 'Spotify'; title = "$($now.Title)"; artist = "$($now.Artist)"; changed = $true }
   }
 }
@@ -136,7 +169,7 @@ export class MediaControl {
 
   /** Finds a song in Spotify and starts it. */
   async playSong(query: string): Promise<MediaResult> {
-    const link = spotifySearch(query)
+    const link = songSearch(query)
     return link ? this.read(this.o.run(songScript, { HANIEL_SONG: query, HANIEL_SEARCH: link })) : { ok: false, why: 'failed' }
   }
 

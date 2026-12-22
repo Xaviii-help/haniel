@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest'
-import { isMediaAction, mediaScript, MediaControl, songScript, spotifySearch } from './media.ts'
+import { isMediaAction, mediaScript, MediaControl, songScript, songSearch, spotifySearch } from './media.ts'
 
 test('only known actions reach Windows, and nothing the user said does', () => {
   expect(isMediaAction('pause')).toBe(true)
@@ -41,7 +41,7 @@ test('a song name never becomes part of the script, only data beside it', async 
   const m = new MediaControl({ run, openSpotify: vi.fn(), wait: async () => {} })
   const nasty = `x'; Remove-Item C:\\ -Recurse #`
   expect(await m.playSong(nasty)).toMatchObject({ ok: true, title: 'Blinding Lights' })
-  expect(run).toHaveBeenCalledWith(songScript, { HANIEL_SONG: nasty, HANIEL_SEARCH: spotifySearch(nasty) })
+  expect(run).toHaveBeenCalledWith(songScript, { HANIEL_SONG: nasty, HANIEL_SEARCH: songSearch(nasty) })
   expect(songScript).not.toContain('Invoke-Expression')
   expect(await m.playSong('   ')).toEqual({ ok: false, why: 'failed' })
 })
@@ -49,4 +49,11 @@ test('a song name never becomes part of the script, only data beside it', async 
 test('when the play button could not be found, that is said', async () => {
   const m = new MediaControl({ run: async () => '{"ok":false,"why":"notfound"}', openSpotify: vi.fn(), wait: async () => {} })
   expect(await m.playSong('zzz')).toEqual({ ok: false, why: 'notfound' })
+})
+
+test('a song is looked up among songs only; playlists and albums among everything', () => {
+  expect(songSearch('Blinding Lights')).toBe('spotify:search:Blinding%20Lights:tracks')
+  expect(songSearch('my gym playlist')).toBe(spotifySearch('my gym playlist'))
+  expect(songSearch('the album After Hours')).toBe(spotifySearch('the album After Hours'))
+  expect(songSearch('  ')).toBeNull()
 })
