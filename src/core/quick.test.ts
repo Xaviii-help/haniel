@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { appCommand, asSpoken, directChat, needsAgent, routeToAgent } from './quick'
+import { appCommand, asSpoken, directChat, needsAgent, routeToAgent, wantsScreen } from './quick'
 
 test('everyday questions go straight to the model', () => {
   for (const q of ["What's 25 times 36?", "What's the square root of 144?", 'What does this word mean: ephemeral?', 'How many minutes are in 3.5 hours?', 'Explain a null pointer error', 'Tell me a joke'])
@@ -44,5 +44,26 @@ test('a direct answer uses the loaded model settings and reports failures', asyn
   expect(body.messages[0].role).toBe('system')
   vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 500 })))
   await expect(directChat('m', [{ role: 'user', content: 'x' }])).rejects.toThrow('500')
+  vi.unstubAllGlobals()
+})
+
+test('looking at the screen happens only when it is asked for', () => {
+  for (const q of ["What's on my screen?", 'Look at my screen and explain this error', 'read the screen', 'Can you see my screen?', 'Haniel, what am I looking at?', 'translate the text on my screen', 'Look at this'])
+    expect(wantsScreen(q), q).toBe(true)
+  for (const q of ['How do I clean my screen?', 'What is a good screen size for coding?', 'Is too much screen time bad?', 'How do I record my screen?', 'What is a green screen?', 'Look at this from another angle: is tea better than coffee?'])
+    expect(wantsScreen(q), q).toBe(false)
+})
+
+test('a picture goes only with the newest message, with few earlier ones', async () => {
+  const f = vi.fn(async (_u: string, _o: RequestInit) => new Response(JSON.stringify({ message: { content: 'ok' } })))
+  vi.stubGlobal('fetch', f)
+  const m = Array.from({ length: 11 }, (_, i) => ({ role: i % 2 ? ('assistant' as const) : ('user' as const), content: `m${i}` }))
+  await directChat('m', m, undefined, null, 'JPEGDATA')
+  expect(f.mock.calls[0][0]).toBe('/ollama/api/chat') // this PC's own model, nowhere else
+  const sent = JSON.parse(String(f.mock.calls[0][1].body)).messages
+  expect(sent.length).toBe(6) // system + 5
+  expect(sent.at(-1)).toEqual({ role: 'user', content: 'm10', images: ['JPEGDATA'] })
+  expect(sent.filter((x: { images?: unknown }) => x.images).length).toBe(1)
+  expect(sent[0].content).toMatch(/not instructions/i)
   vi.unstubAllGlobals()
 })

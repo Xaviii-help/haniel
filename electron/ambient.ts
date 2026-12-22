@@ -1,6 +1,6 @@
 // Ambient Mode: decides when the floating core is on screen and what it shows. No windows in here.
 export type Kind = 'heard' | 'answer' | 'notice' | 'error'
-export interface View { state: string; bubble: { kind: Kind; text: string } | null }
+export interface View { state: string; bubble: { kind: Kind; text: string } | null; /** a picture of the screen is in use */ screen?: boolean }
 export interface AmbientPrefs { idleOrb: 'hide' | 'show'; showBubble: boolean; bubbleSeconds: number }
 export interface OrbWindow { show: () => void; hide: () => void; render: (v: View) => void }
 
@@ -26,7 +26,7 @@ export class Ambient {
 
   start() { this.settle() }
 
-  private get active() { return this.view.state !== 'idle' }
+  private get active() { return this.view.state !== 'idle' || !!this.view.screen }
 
   /** What HANIEL is really doing, as reported by its page. */
   state(s: string) {
@@ -39,6 +39,13 @@ export class Ambient {
     if ((kind === 'heard' || kind === 'answer') && !this.prefs().showBubble) return
     this.failed = kind === 'error'
     this.view = { ...this.view, bubble: { kind, text } }
+    this.settle()
+  }
+
+  /** A picture of the screen was taken (true) or is no longer in use (false). */
+  screen(on: boolean) {
+    const { screen: _was, ...rest } = this.view
+    this.view = on ? { ...rest, screen: true } : rest
     this.settle()
   }
 

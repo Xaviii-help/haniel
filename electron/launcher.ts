@@ -100,3 +100,15 @@ export async function stopServer(jarvisRoot: string, log: (m: string) => void): 
 export function loginArgs(isPackaged: boolean, appPath: string): string[] {
   return isPackaged ? ['--startup'] : [appPath, '--startup']
 }
+
+/** Returns a check that restarts the server if it has died. Overlapping calls share one restart. */
+export function serverKeeper(healthy: () => Promise<boolean>, start: () => Promise<unknown>, stopping: () => boolean): () => Promise<void> {
+  let running: Promise<void> | null = null
+  return () => {
+    running ??= (async () => {
+      if (stopping() || await healthy() || stopping()) return
+      await start()
+    })().finally(() => { running = null })
+    return running
+  }
+}

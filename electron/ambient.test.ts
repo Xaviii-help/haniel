@@ -77,3 +77,13 @@ test('the core steps aside while the main interface is open, and returns if it c
   vi.advanceTimersByTime(10000)
   expect(seen.visible).toBe(false)
 })
+
+test('the core says so for as long as a picture of the screen is in use', () => {
+  const { a, seen } = setup()
+  a.screen(true)
+  expect(seen.visible).toBe(true)
+  a.state('listening'); a.state('idle'); a.state('thinking')
+  expect(seen.view!.screen).toBe(true)
+  a.screen(false); a.state('speaking')
+  expect(seen.view!.screen).toBeFalsy()
+})

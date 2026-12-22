@@ -3,7 +3,7 @@ import './overlay.css'
 import { bubbleText } from './bubble'
 import { MiniOrb, type OrbState } from './orb'
 
-interface View { state: OrbState; bubble: { kind: 'heard' | 'answer' | 'notice' | 'error'; text: string } | null }
+interface View { state: OrbState; bubble: { kind: 'heard' | 'answer' | 'notice' | 'error'; text: string } | null; screen?: boolean }
 interface OverlayBridge {
   onView: (cb: (v: View) => void) => void
   onLevel: (cb: (v: number) => void) => void
@@ -24,6 +24,7 @@ const KIND = { heard: '《 You said 》', answer: '《 Answer 》', notice: '《
 bridge?.onView((v) => {
   orb.setState(v.state)
   $('label').textContent = LABELS[v.state] ?? ''
+  $('eye').hidden = !v.screen
   $('label').className = v.state === 'listening' ? 'mic' : v.state === 'error' ? 'error' : ''
   $('bubble').hidden = !v.bubble
   if (!v.bubble) return

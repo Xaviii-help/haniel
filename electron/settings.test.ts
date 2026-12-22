@@ -6,7 +6,7 @@ test('missing or broken settings fall back to the defaults', () => {
   expect(parseSettings(undefined)).toEqual(DEFAULT_SETTINGS)
   expect(parseSettings('nonsense')).toEqual(DEFAULT_SETTINGS)
   expect(DEFAULT_SETTINGS).toEqual({
-    showHotkey: 'Ctrl+Alt+G', voiceHotkey: 'Ctrl+Alt+V', cancelHotkey: 'Ctrl+Alt+X', stopSpeechHotkey: 'Ctrl+Alt+S', repeatHotkey: 'Ctrl+Alt+R',
+    showHotkey: 'Ctrl+Alt+G', voiceHotkey: 'Ctrl+Alt+V', cancelHotkey: 'Ctrl+Alt+X', stopSpeechHotkey: 'Ctrl+Alt+S', repeatHotkey: 'Ctrl+Alt+R', screenHotkey: 'Ctrl+Alt+E',
     startWithWindows: true, serverDelaySeconds: 60,
     orbCorner: 'bottom-right', orbPosition: null, idleOrb: 'hide', showBubble: true, bubbleSeconds: 8,
   })

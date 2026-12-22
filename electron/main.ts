@@ -11,8 +11,9 @@ import type { Corner } from './overlay.ts'
 import { openVault } from '../server/vaultPlugin.ts'
 import { sameOrigin } from './permissions.ts'
 import { orbPng, trayLook, type TrayLook } from './icon.ts'
-import { ensureServer, loginArgs, stopServer } from './launcher.ts'
+import { ensureServer, loginArgs, serverHealthy, serverKeeper, stopServer } from './launcher.ts'
 import { createLocalServer } from './localServer.ts'
+import { lookAtScreen } from './screenLook.ts'
 import { loadSettings, saveSettings, type Settings } from './settings.ts'
 
 const PORT = Number(process.env.HANIEL_PORT) || 5199 // another port only for testing beside the real app
@@ -42,6 +43,11 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 app.setAppUserModelId('HANIEL')
 
 const log = (m: string) => console.log(m)
+
+/** If HANIEL's server has died, start it again: checked every minute and on every key press. */
+const keepServer = serverKeeper(() => serverHealthy(API), () => ensureServer(JARVIS_ROOT, API, OLLAMA, log), () => quitting)
+let serverWatched = false // not before the quiet start after login
+const checkServer = () => { if (serverWatched) void keepServer() }
 
 function fromOurPage(e: IpcMainInvokeEvent): boolean {
   return e.senderFrame?.origin === ORIGIN
@@ -90,6 +96,7 @@ function ensureWindow(show: boolean) {
 
 /** Sends a hotkey action to the page, or queues it until the page has booted. */
 function toPage(channel: string) {
+  checkServer()
   ensureWindow(false)
   if (pageReady) win!.webContents.send(channel)
   else pending.push(channel)
@@ -98,6 +105,12 @@ function toPage(channel: string) {
 /** Wakes the (possibly hidden) window before the mic starts: a throttled window records 0 bytes. */
 function voiceToggle() {
   toPage('haniel:voice-toggle')
+  win?.webContents.setBackgroundThrottling(false)
+}
+
+/** Takes a picture of the screen, then listens; pressing again sends the question. */
+function lookAndTalk() {
+  toPage('haniel:look-and-talk')
   win?.webContents.setBackgroundThrottling(false)
 }
 
@@ -177,6 +190,7 @@ function trayMenu(): Menu {
     { label: `Open Main Interface\t${settings.showHotkey}`, click: () => showWindow() },
     { type: 'separator' },
     { label: `Activate HANIEL\t${settings.voiceHotkey}`, click: voiceToggle },
+    { label: `Ask About My Screen\t${settings.screenHotkey}`, click: lookAndTalk },
     { label: `Stop Speaking\t${settings.stopSpeechHotkey}`, click: stopSpeaking },
     { label: `Repeat Last Response\t${settings.repeatHotkey}`, click: repeatLast },
     { label: 'Release GPU', click: () => void releaseGpu() },
@@ -222,6 +236,7 @@ function registerHotkeys() {
     ['cancelHotkey', settings.cancelHotkey, () => { if (win) toPage('haniel:cancel') }],
     ['stopSpeechHotkey', settings.stopSpeechHotkey, stopSpeaking],
     ['repeatHotkey', settings.repeatHotkey, repeatLast],
+    ['screenHotkey', settings.screenHotkey, lookAndTalk],
   ]
   // a key another program already owns can't be registered: say which, once
   const taken = keys.filter(([, key, fn]) => !globalShortcut.register(key, fn)).map(([name, key]) => `${key} (${name})`)
@@ -302,6 +317,13 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.on('haniel:level', (e, v: unknown) => {
       if (e.sender === win?.webContents && typeof v === 'number' && Number.isFinite(v)) core.level(v)
     })
+    ipcMain.handle('haniel:look', async (e) => {
+      if (!fromOurPage(e)) return { ok: false, why: '' }
+      const look = await lookAtScreen([win, core.window])
+      if (look.ok) ambient.screen(true) // set here, so no picture can be taken without the core showing it
+      return look
+    })
+    ipcMain.handle('haniel:look-done', (e) => { if (fromOurPage(e)) ambient.screen(false) })
     ipcMain.handle('haniel:open', (e) => { if (fromOurPage(e)) showWindow() })
 
     buildTray()
@@ -314,6 +336,8 @@ if (!app.requestSingleInstanceLock()) {
     else ambient.say('notice', greeting())
     await ensureServer(JARVIS_ROOT, API, OLLAMA, log)
     ensureWindow(false)
+    serverWatched = true
+    setInterval(checkServer, 60000)
   })
 
   app.on('before-quit', (e) => {

@@ -13,6 +13,11 @@ html, body { margin: 0; height: 100%; background: transparent; overflow: hidden;
   content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 5px; border-radius: 50%;
   background: #ff4a32; box-shadow: 0 0 6px #ff4a32; vertical-align: 0;
 }
+#eye {
+  position: absolute; top: 1px; left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 2px 7px; border-radius: 9px;
+  background: rgba(255, 176, 60, 0.95); color: #1a0e00; font: 700 9px ui-monospace, Consolas, monospace; letter-spacing: 0.06em;
+}
+#eye[hidden] { display: none; }
 #label.error { color: #ff9d5c; }
 
 #bubble {

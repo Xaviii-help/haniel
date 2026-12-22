@@ -17,6 +17,11 @@ contextBridge.exposeInMainWorld('haniel', {
   level: (v: number): void => ipcRenderer.send('haniel:level', Number(v)),
   /** open the main interface (asked for by voice) */
   open: (): Promise<void> => ipcRenderer.invoke('haniel:open'),
+  /** one picture of the screen, for the question being asked now; the core shows that it was taken */
+  look: (): Promise<unknown> => ipcRenderer.invoke('haniel:look'),
+  /** that picture is no longer in use */
+  lookDone: (): Promise<void> => ipcRenderer.invoke('haniel:look-done'),
+  onLookAndTalk: (cb: () => void): void => { ipcRenderer.on('haniel:look-and-talk', () => cb()) },
   onRepeat: (cb: () => void): void => { ipcRenderer.on('haniel:repeat', () => cb()) },
   onVoiceToggle: (cb: () => void): void => { ipcRenderer.on('haniel:voice-toggle', () => cb()) },
   onCancel: (cb: () => void): void => { ipcRenderer.on('haniel:cancel', () => cb()) },

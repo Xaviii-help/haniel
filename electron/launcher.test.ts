@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest'
-import { serverCommand } from './launcher.ts'
+import { serverCommand, serverKeeper } from './launcher.ts'
 
 test('HANIEL’s server is started the same way start.cmd does, with 8K memory and eSpeak on the path', () => {
   const c = serverCommand('W:\\Jarvis', { PATH: 'C:\\Windows', JARVIS_NUM_CTX: undefined })
@@ -56,3 +56,21 @@ test('Ollama is left alone when running, started and waited for when not, and gi
 
   expect(await ensureOllama(url, () => { starts++ }, 600)).toBe(false)
 }, 15000)
+
+test('the server is restarted when it dies, once at a time, and left alone when healthy or quitting', async () => {
+  let up = true, starts = 0, stopping = false
+  let finish = () => {}
+  const keep = serverKeeper(async () => up, () => { starts++; return new Promise<void>((r) => { finish = () => { up = true; r() } }) }, () => stopping)
+  await keep()
+  expect(starts).toBe(0)
+  up = false
+  const a = keep(), b = keep() // a key press during the regular check
+  await new Promise((r) => setTimeout(r, 20))
+  expect(starts).toBe(1)
+  finish()
+  await Promise.all([a, b])
+  expect(starts).toBe(1)
+  up = false; stopping = true
+  await keep()
+  expect(starts).toBe(1)
+})

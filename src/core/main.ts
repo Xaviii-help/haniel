@@ -22,7 +22,7 @@ import { fetchGraph, isKnown, learnFacts, mightHoldFacts, parseRemember, readNot
 import type { ChatMessage } from '../lib/conversation'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
 import { duckMusic, isMuted, setAmbient, setSpeaker } from './sound'
-import { appCommand, asSpoken, directChat, fetchPersona, routeToAgent } from './quick'
+import { appCommand, asSpoken, directChat, fetchPersona, routeToAgent, wantsScreen } from './quick'
 
 const app = appBridge()
 /** the main interface is closed (in the app it starts that way: Ambient Mode) */
@@ -494,12 +494,14 @@ function onActivity(a: Activity) {
       respond(chatEl.classList.contains('collapsed') ? a.text.slice(0, 160) + (a.text.length > 160 ? '…' : '') : null)
       if (voicePrefs.on || replyByVoice) speakAloud(a.text)
       replyByVoice = false
+      dropLook()
       break
     case 'error':
       clearInterval(elapsedTimer)
       respond(a.text, 'Warning')
       tellHidden(a.text, 'error')
       replyByVoice = false
+      dropLook()
       break
   }
   updateChatControls()
@@ -523,6 +525,7 @@ function updateChatControls() {
     ? 'Waiting for HANIEL’s server…'
     : chat.busy
       ? 'HANIEL is analysing…'
+      : screenShot ? 'Ask about your screen, Master…'
       : deepResearch ? 'Ask a research question, Master…' : 'Speak, Master…'
 }
 
@@ -537,10 +540,62 @@ function autosize() {
   chatText.style.height = `${chatText.scrollHeight}px`
 }
 
-function submit(byVoice = false) {
+// ── the screen: one picture, only when asked, used for one question, never saved ──
+const chatScreen = $<HTMLButtonElement>('chat-screen')
+let screenShot: string | null = null
+let looking = false
+chatScreen.hidden = !app
+
+function renderLook() {
+  chatScreen.setAttribute('aria-pressed', String(!!screenShot))
+  updateChatControls()
+}
+async function takeLook(): Promise<boolean> {
+  if (!app || looking) return false
+  looking = true
+  try {
+    const look = await app.look()
+    if (!look.ok) {
+      notify('Warning', look.why, 5000)
+      tellHidden(look.why, 'error')
+      return false
+    }
+    screenShot = look.image
+    notify('Notice', 'Picture of your screen taken. It stays on this PC and is used for this question only.', 3600)
+    return true
+  } finally {
+    looking = false
+    renderLook()
+  }
+}
+function dropLook() {
+  if (!screenShot) return
+  screenShot = null
+  void app?.lookDone()
+  renderLook()
+}
+chatScreen.addEventListener('click', () => {
+  play('click', 0.5)
+  if (screenShot) dropLook()
+  else void takeLook().then(() => chatText.focus({ preventScroll: true }))
+})
+async function lookAndTalk() {
+  if (recorder.recording) return toggleListening(true)
+  if (chat.busy || looking) { tellHidden('Still working on your last question.'); return }
+  if (!(await takeLook())) return
+  await toggleListening(true)
+  if (!recorder.recording) dropLook() // the microphone did not start
+}
+
+async function submit(byVoice = false) {
+  if (looking) return
   speaker.stop()
+  if (app && !screenShot && sys.model && !chat.busy && wantsScreen(chatText.value) && !(await takeLook())) {
+    if (byVoice) { setModeButton('idle'); setCore('idle', 'Standing by') }
+    return
+  }
   replyByVoice = byVoice // set first: the request is built while it is being sent
-  if (!chat.send(chatText.value, sys.model, deepResearch)) { replyByVoice = false; return }
+  if (!chat.send(chatText.value, sys.model, deepResearch && !screenShot)) { replyByVoice = false; dropLook(); return }
   play('click', 0.6)
   chatText.value = ''
   autosize()
@@ -638,6 +693,9 @@ function endListening() {
 }
 
 async function finishListening() {
+  try { await finishRecording() } finally { if (!chat.busy) dropLook() }
+}
+async function finishRecording() {
   const blob = await recorder.stop()
   endListening()
   console.info('[haniel] recording finished:', blob?.size ?? 0, 'bytes')
@@ -678,7 +736,7 @@ async function finishListening() {
   chatText.value = text
   autosize()
   updateChatControls()
-  submit(true)
+  await submit(true)
 }
 
 async function toggleListening(manual = false) {
@@ -842,12 +900,14 @@ async function openNote(node: MemoryNode, x: number, y: number) {
 
 /** Every chat request goes through here: save "remember …" facts, then recall the notes that match. */
 async function sendChatWithMemory(model: string, messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
+  const shot = screenShot
   const last = messages.at(-1)
   let hits: MemoryHit[] = []
   let saved: string | null = null
   if (last?.role === 'user') {
     learning?.abort() // the new question goes first
-    toLearn = mightHoldFacts(last.content) ? last.content : null
+    // what is on the screen is never turned into memories
+    toLearn = !shot && mightHoldFacts(last.content) ? last.content : null
     const fact = parseRemember(last.content)
     let savedId = ''
     if (fact) {
@@ -870,6 +930,8 @@ async function sendChatWithMemory(model: string, messages: ChatMessage[], signal
   }
   // simple questions: straight to the model. Live information: the agent, which can search the web.
   const prompt = withMemory(replyByVoice ? asSpoken(messages) : messages, hits, saved)
+  // a picture of the screen only ever goes to the model on this PC
+  if (shot) return directChat(model, prompt, signal, await fetchPersona(), shot)
   if (routeToAgent(messages)) return sendChat(model, prompt, signal)
   return directChat(model, prompt, signal, await fetchPersona())
 }
@@ -952,15 +1014,16 @@ function repeatLast() {
   speakAloud(last.text)
 }
 function cancelAll() {
-  if (recorder.recording) { recorder.cancel(); endListening(); tellHidden('Cancelled.'); return }
+  if (recorder.recording) { recorder.cancel(); endListening(); dropLook(); tellHidden('Cancelled.'); return }
   speaker.stop()
-  if (chat.busy) { chat.cancel(); tellHidden('Cancelled.') }
+  if (chat.busy) { chat.cancel(); dropLook(); tellHidden('Cancelled.') }
 }
 if (app) {
   // report the state afterwards, so a refused press never leaves the hidden window awake
   app.onVoiceToggle(() => { if (booted) void toggleListening(true).finally(() => app.setState(coreState)); else void app.setState(coreState) })
   app.onCancel(() => cancelAll())
   app.onStopSpeech(() => speaker.stop())
+  app.onLookAndTalk(() => { if (booted) void lookAndTalk().finally(() => app.setState(coreState)); else void app.setState(coreState) })
   app.onRepeat(() => { if (booted) repeatLast() })
 }
 
@@ -970,6 +1033,7 @@ function micSilent(name: string) {
   if (!recorder.recording) return
   recorder.cancel()
   endListening()
+  dropLook()
   const text = `${name} isn't sending any sound (another program may be holding it). Pick another microphone in ♪ Volume → Microphone.`
   notify('Warning', text, 8000)
   tellHidden(text, 'error')

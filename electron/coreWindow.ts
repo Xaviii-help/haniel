@@ -31,6 +31,8 @@ export class CoreWindow implements OrbWindow {
     ipcMain.on('core:drag-end', (e) => { if (mine(e)) this.dragEnd() })
   }
 
+  get window() { return this.win }
+
   /** Create it ahead of time, off screen, so the first key press shows it at once. */
   prepare() {
     if (this.win) return

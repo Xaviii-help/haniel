@@ -13,6 +13,8 @@ export interface Settings {
   stopSpeechHotkey: string
   /** says the last answer again */
   repeatHotkey: string
+  /** takes one picture of the screen, then listens for a question about it */
+  screenHotkey: string
   /** start the tray at Windows login */
   startWithWindows: boolean
   /** seconds after login before HANIEL's server is started (keeps login fast) */
@@ -30,15 +32,15 @@ export interface Settings {
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  showHotkey: 'Ctrl+Alt+G', voiceHotkey: 'Ctrl+Alt+V', cancelHotkey: 'Ctrl+Alt+X', stopSpeechHotkey: 'Ctrl+Alt+S', repeatHotkey: 'Ctrl+Alt+R',
+  showHotkey: 'Ctrl+Alt+G', voiceHotkey: 'Ctrl+Alt+V', cancelHotkey: 'Ctrl+Alt+X', stopSpeechHotkey: 'Ctrl+Alt+S', repeatHotkey: 'Ctrl+Alt+R', screenHotkey: 'Ctrl+Alt+E',
   startWithWindows: true, serverDelaySeconds: 60,
   orbCorner: 'bottom-right', orbPosition: null, idleOrb: 'hide', showBubble: true, bubbleSeconds: 8,
 }
 
-const HOTKEYS = ['showHotkey', 'voiceHotkey', 'cancelHotkey', 'stopSpeechHotkey', 'repeatHotkey'] as const
+const HOTKEYS = ['showHotkey', 'voiceHotkey', 'cancelHotkey', 'stopSpeechHotkey', 'repeatHotkey', 'screenHotkey'] as const
 const CORNERS: readonly unknown[] = ['top-left', 'top-right', 'bottom-left', 'bottom-right']
 /** used only when both the chosen key and the default are already taken by another action */
-const SPARE_KEYS = ['Ctrl+Alt+F7', 'Ctrl+Alt+F8', 'Ctrl+Alt+F9', 'Ctrl+Alt+F10', 'Ctrl+Alt+F11']
+const SPARE_KEYS = ['Ctrl+Alt+F7', 'Ctrl+Alt+F8', 'Ctrl+Alt+F9', 'Ctrl+Alt+F10', 'Ctrl+Alt+F11', 'Ctrl+Alt+F12']
 
 const MODIFIERS = new Set(['alt', 'shift', 'ctrl', 'control', 'command', 'cmd', 'commandorcontrol', 'cmdorctrl', 'super', 'meta', 'altgr', 'option'])
 
