@@ -13,6 +13,8 @@ export interface HanielApp {
   level: (v: number) => void
   open: () => Promise<void>
   agents: (states: string[]) => Promise<void>
+  /** asks an open app to close, as its X button would */
+  closeApp: (name: string, choosing: boolean) => Promise<{ status: 'done'; closed: string[]; background: string[]; waiting: string[] } | { status: 'choose'; names: string[] } | { status: 'none' }>
   /** opens an installed app by name; `choosing` when answering "which one?" */
   openApp: (name: string, choosing: boolean) => Promise<{ status: 'opened' | 'failed' | 'choose'; names: string[] } | { status: 'none' }>
   /** controls the music or video that is open on this PC */

@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('haniel', {
   /** states of the agents taking part in the current task, drawn as small nodes around the core */
   agents: (states: string[]): Promise<void> => ipcRenderer.invoke('haniel:agents', states),
   /** open an installed app by name; the app decides what, if anything, that matches */
+  /** ask an open app to close, as its X button would */
+  closeApp: (name: string, choosing: boolean): Promise<unknown> => ipcRenderer.invoke('haniel:close-app', String(name).slice(0, 200), choosing === true),
   openApp: (name: string, choosing: boolean): Promise<unknown> => ipcRenderer.invoke('haniel:open-app', String(name).slice(0, 200), choosing === true),
   /** play, pause or skip whatever is playing on this PC */
   media: (action: string, spotify: boolean): Promise<unknown> => ipcRenderer.invoke('haniel:media', String(action), spotify === true),

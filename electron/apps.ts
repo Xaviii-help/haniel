@@ -48,6 +48,7 @@ export function matchApps(query: string, apps: InstalledApp[]): InstalledApp[] {
   const said = words(query)
   const tiers: ((a: InstalledApp) => boolean)[] = [
     (a) => compact(a.name) === q,
+    (a) => q !== asked && compact(a.name).startsWith(q), // what people mean by the short name
     (a) => { const w = words(a.name); return said.every((x) => w.includes(x)) },
     (a) => q.length >= 3 && compact(a.name).startsWith(q),
     (a) => q.length >= 5 && compact(a.name).includes(q),
@@ -107,6 +108,17 @@ export function readStartApps(): Promise<string> {
 const ORDINALS = [/\b(first|1st|one)\b/i, /\b(second|2nd|two)\b/i, /\b(third|3rd|three)\b/i, /\b(fourth|4th|four)\b/i]
 const CHOICE_MS = 60000
 
+/** Which of the offered names an answer like "the second one" or "the launcher" means; -1 when none. */
+export function pickChoice(answer: string, names: string[]): number {
+  if (words(answer).length > 6) return -1
+  const said = answer.replace(/^\W*(open|launch|close|the)\b/gi, '').replace(/\b(the|one|please|app)\b/gi, ' ')
+  const named = matchApps(said, names.map((name, i) => ({ name, id: String(i) })))
+  if (named.length === 1) return Number(named[0].id)
+  const ordinal = answer.replace(/\b(first|second|third|fourth|1st|2nd|3rd|4th)\s+one\b/gi, '$1')
+  const nth = ORDINALS.findIndex((re) => re.test(ordinal))
+  return nth < names.length ? nth : -1
+}
+
 export class AppLauncher {
   private apps: InstalledApp[] = []
   private choices: { apps: InstalledApp[]; until: number } | null = null
@@ -136,13 +148,9 @@ export class AppLauncher {
   async choose(answer: string): Promise<OpenResult> {
     const c = this.choices
     this.choices = null
-    if (!c || this.now() > c.until || words(answer).length > 6) return { status: 'none' }
-    const said = answer.replace(/^\W*(open|launch|the)\b/gi, '').replace(/\b(the|one|please|app)\b/gi, ' ')
-    const named = matchApps(said, c.apps)
-    if (named.length === 1) return this.start(named)
-    const ordinal = answer.replace(/\b(first|second|third|fourth|1st|2nd|3rd|4th)\s+one\b/gi, '$1')
-    const nth = ORDINALS.findIndex((re) => re.test(ordinal))
-    return nth >= 0 && c.apps[nth] ? this.start([c.apps[nth]]) : { status: 'none' }
+    if (!c || this.now() > c.until) return { status: 'none' }
+    const i = pickChoice(answer, c.apps.map((a) => a.name))
+    return i < 0 ? { status: 'none' } : this.start([c.apps[i]])
   }
 
   private find(query: string): { apps: InstalledApp[]; sure: boolean } | null {

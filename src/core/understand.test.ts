@@ -19,6 +19,8 @@ test('the model’s answer becomes one known action, or nothing', () => {
   expect(parseWanted('{"action":"play_song","name":"Blinding Lights"}')).toEqual({ kind: 'music', request: { action: 'search', query: 'Blinding Lights', spotify: true, sure: true } })
   expect(parseWanted('{"action":"play_song","name":" "}')).toEqual({ kind: 'music', request: { action: 'play', spotify: false, sure: true } })
   expect(parseWanted('{"action":"pause","name":""}')).toEqual({ kind: 'music', request: { action: 'pause', spotify: false, sure: true } })
+  expect(parseWanted('{"action":"close_app","name":"Roblox"}')).toEqual({ kind: 'close', name: 'Roblox' })
+  expect(parseWanted('{"action":"close_app","name":""}')).toBeNull()
   expect(parseWanted('{"action":"open_app","name":"Roblox"}')).toEqual({ kind: 'open', name: 'Roblox' })
   for (const bad of ['', 'null', '{"action":"delete_files","name":"C:"}', '{"action":"open_app","name":""}', '{"action":"none","name":"x"}']) expect(parseWanted(bad), bad).toBeNull()
 })

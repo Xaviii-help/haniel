@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest'
-import { appCommand, asSpoken, directChat, needsAgent, routeToAgent, wantsScreen, mediaRequest, openRequest } from './quick'
+import { appCommand, asSpoken, directChat, needsAgent, routeToAgent, wantsScreen, mediaRequest, openRequest, closeRequest } from './quick'
 
 test('everyday questions go straight to the model', () => {
   for (const q of ["What's 25 times 36?", "What's the square root of 144?", 'What does this word mean: ephemeral?', 'How many minutes are in 3.5 hours?', 'Explain a null pointer error', 'Tell me a joke'])
@@ -112,6 +112,14 @@ test('the model is told it cannot do things itself, so it does not claim it did'
   const f = vi.fn(async (_url: string, _init: RequestInit) => new Response(JSON.stringify({ message: { content: 'ok' } })))
   vi.stubGlobal('fetch', f)
   await directChat('m', [{ role: 'user', content: 'x' }])
-  expect(JSON.parse(f.mock.calls[0][1].body as string).messages[0].content).toMatch(/never say you (have )?opened, played, paused/i)
+  expect(JSON.parse(f.mock.calls[0][1].body as string).messages[0].content).toMatch(/never say you opened, closed, played, paused/i)
   vi.unstubAllGlobals()
+})
+
+test('closing apps, in English and Filipino', () => {
+  for (const [q, name] of [['Close Discord', 'Discord'], ['Haniel, can you close the Roblox app please?', 'Roblox'], ['quit Spotify', 'Spotify'], ['Close Discord and Chrome.', 'Discord and Chrome'], ['isara mo yung Discord', 'Discord'], ['Pakisara ang Chrome', 'Chrome'], ['shut down Valheim', 'Valheim']]) expect(closeRequest(q)?.query, q).toBe(name)
+  for (const q of ['close it', 'close the main interface', 'close everything', 'shut down my pc', 'how do I close an account?', 'stop the music', 'open Discord', 'close to me']) expect(closeRequest(q), q).toBeNull()
+  expect(closeRequest('shut down Valheim')?.sure).toBe(false)
+  expect(openRequest('buksan mo nga yung Spotify')).toEqual({ query: 'Spotify', sure: true })
+  expect(openRequest('Pakibuksan ang Discord')).toEqual({ query: 'Discord', sure: true })
 })

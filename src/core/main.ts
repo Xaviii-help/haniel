@@ -28,7 +28,7 @@ import { fetchGraph, isKnown, learnFacts, mightHoldFacts, parseRemember, readNot
 import type { ChatMessage } from '../lib/conversation'
 import { httpSynth, Recorder, Speaker, transcribe, voiceLevel, webAudioPlay } from './voice'
 import { duckMusic, isMuted, setAmbient, setSpeaker } from './sound'
-import { appCommand, asSpoken, directChat, fetchPersona, mediaRequest, openRequest, type MediaRequest, routeToAgent, wantsScreen } from './quick'
+import { appCommand, asSpoken, directChat, fetchPersona, mediaRequest, openRequest, closeRequest, type MediaRequest, routeToAgent, wantsScreen } from './quick'
 
 const app = appBridge()
 /** the main interface is closed (in the app it starts that way: Ambient Mode) */
@@ -673,6 +673,31 @@ function announce(t: Task, text: string) {
 
 /** "Open Discord": handled by the app itself, without the model. False when the message is something else. */
 let choosingApp = false
+let choosingClose = false
+const listed = (names: string[], word: string) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`
+
+/** "Close Discord": asks it to close and says what really happened. False: not such a request. */
+async function closeApps(asked: string, byVoice: boolean, request = closeRequest(asked)): Promise<boolean> {
+  if (!app) return false
+  let r: Awaited<ReturnType<typeof app.closeApp>> = { status: 'none' }
+  if (choosingClose) r = await app.closeApp(asked, true)
+  choosingClose = false
+  if (r.status === 'none') {
+    if (!request) return false
+    r = await app.closeApp(request.query, false)
+    if (r.status === 'none' && !request.sure) return false
+  }
+  let text = `I don't see ${request?.query} open in a window.`
+  if (r.status === 'choose') { text = `Which one should I close: ${listed(r.names, 'or')}?`; choosingClose = true; choosingApp = false }
+  if (r.status === 'done') text = [
+    r.closed.length && `Closed ${listed(r.closed, 'and')}.`,
+    r.background.length && `I closed the window of ${listed(r.background, 'and')}, but it's still running in the background.`,
+    r.waiting.length && `I asked ${listed(r.waiting, 'and')} to close, but it's still open. It may be waiting for your answer, like whether to save.`,
+  ].filter(Boolean).join(' ')
+  answerDirectly(asked, text, byVoice)
+  return true
+}
+
 async function openApps(asked: string, byVoice: boolean, request = openRequest(asked)): Promise<boolean> {
   if (!app) return false
   let result: Awaited<ReturnType<typeof app.openApp>> = { status: 'none' }
@@ -683,11 +708,10 @@ async function openApps(asked: string, byVoice: boolean, request = openRequest(a
     result = await app.openApp(request.query, false)
     if (result.status === 'none' && !request.sure) return false
   }
-  const list = (names: string[], word: string) => names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} ${word} ${names.at(-1)}`
   let text = ''
-  if (result.status === 'opened') text = `Opening ${list(result.names, 'and')}.`
-  if (result.status === 'failed') text = `Windows could not open ${list(result.names, 'and')}.`
-  if (result.status === 'choose') { text = `Which one: ${list(result.names, 'or')}?`; choosingApp = true }
+  if (result.status === 'opened') text = `Opening ${listed(result.names, 'and')}.`
+  if (result.status === 'failed') text = `Windows could not open ${listed(result.names, 'and')}.`
+  if (result.status === 'choose') { text = `Which one: ${listed(result.names, 'or')}?`; choosingApp = true; choosingClose = false }
   if (result.status === 'none') text = / and /i.test(request!.query)
     ? 'I can open apps, but only in a request of their own. Ask me for one thing at a time.'
     : `I can't find an app called ${request!.query} in your Start menu.`
@@ -741,6 +765,7 @@ async function followWish(asked: string, byVoice: boolean): Promise<boolean> {
   deciding = null
   if (ctrl.signal.aborted) return true // cancelled: nothing more to do
   if (wanted?.kind === 'music') { await controlMusic(asked, wanted.request, byVoice); return true }
+  if (wanted?.kind === 'close' && await closeApps(asked, byVoice, { query: wanted.name, sure: true })) return true
   if (wanted?.kind === 'open' && await openApps(asked, byVoice, { query: wanted.name, sure: true })) return true
   setCore('idle', 'Standing by')
   return false
@@ -751,11 +776,11 @@ async function submit(byVoice = false) {
   speaker.stop()
   const asked = chatText.value.trim()
   const music = app && asked && !screenShot && !chat.busy ? mediaRequest(asked) : null
-  if (asked && !screenShot && !chat.busy && (choosingApp || music || openRequest(asked))) {
+  if (asked && !screenShot && !chat.busy && (choosingApp || choosingClose || music || closeRequest(asked) || openRequest(asked))) {
     chatText.value = '' // taken now, so a second Enter can't do it twice
     // "play Valheim" is a game before it is a song
     const done = music?.sure ? (await controlMusic(asked, music, byVoice), true)
-      : await openApps(asked, byVoice) || (music ? (await controlMusic(asked, music, byVoice), true) : false)
+      : await closeApps(asked, byVoice) || await openApps(asked, byVoice) || (music ? (await controlMusic(asked, music, byVoice), true) : false)
     if (done) { autosize(); updateChatControls(); return }
     chatText.value = asked
   }

@@ -73,8 +73,24 @@ export function mediaRequest(text: string): MediaRequest | null {
 }
 
 /** "Open Discord": the app's name, and whether opening something is surely what is meant. */
+const NOT_AN_APP = /^(a|an|my|your|our|up|about|with|through|to|by|some|this|that|it|all|every\w*|(main )?(interface|window|gui)|haniel)\b/i
+/** "Isara mo yung Discord", "Pakibuksan ang Spotify": the verb first, then the name. */
+const filipino = (t: string, verb: string) =>
+  new RegExp(`^(?:paki)?(?:${verb})(?: mo)?(?: (?:nga|na|muna|po))*(?: (?:ang|yung|'?yong|si))? (.+?)(?: (?:nga|na|muna|po))*$`, 'i').exec(t)?.[1]
+
+/** "Close Discord". Not sure: a wording that is only about an app if one by that name is open. */
+export function closeRequest(text: string): { query: string; sure: boolean } | null {
+  const t = plainRequest(text)
+  const m = /^(close|quit|exit|kill|shut down|shut|end|turn off)(?: down| out of)? (?:the )?(.+?)(?: (?:app|application|program|game|window))?$/i.exec(t)
+  const query = (filipino(t, 'isara|sara') ?? m?.[2])?.trim()
+  if (!query || NOT_AN_APP.test(query) || query.split(/\s+/).length > 7) return null
+  return { query, sure: !m || /^(close|quit|exit)$/i.test(m[1]) }
+}
+
 export function openRequest(text: string): { query: string; sure: boolean } | null {
   const t = plainRequest(text)
+  const local = filipino(t, 'buksan|bukas')
+  if (local) return NOT_AN_APP.test(local) || local.split(/\s+/).length > 7 ? null : { query: local, sure: true }
   const m = /^(open|launch|fire up|start|run|play)( up)? (?:the )?(.+?)(?: (?:app|application|program))?$/i.exec(t)
   if (!m) return null
   const query = m[3].trim()
@@ -101,7 +117,7 @@ export function asSpoken(messages: ChatMessage[]): ChatMessage[] {
   return [...messages.slice(0, -1), { role: 'user', content: `${SPOKEN}\n\n${last.content}` }]
 }
 
-const NO_HANDS = 'You only talk. The app around you opens programs and controls music before a message ever reaches you, so if the user wants that and you are reading it, it was NOT done. Never say you opened, played, paused, skipped, queued or changed anything, even if an earlier reply claimed it. Say you did not catch it, and give a phrase that works, such as "Open Discord", "Play Blinding Lights on Spotify", "Pause" or "Next song".'
+const NO_HANDS = 'You only talk. The app around you opens and closes programs and controls music before a message ever reaches you, so if the user wants that and you are reading it, it was NOT done. Never say you opened, closed, played, paused, skipped, queued or changed anything, even if an earlier reply claimed it. Say you did not catch it, and give a phrase that works, such as "Open Discord", "Close Discord", "Play Blinding Lights on Spotify", "Pause" or "Next song".'
 
 const FALLBACK_PERSONA = 'You are HANIEL, the personal AI of the user, whom you may call Master. Talk like a sharp, loyal, relaxed friend.'
 

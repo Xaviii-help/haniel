@@ -7,6 +7,7 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { AppLauncher, deadNames, launchTarget, readStartApps, startMenuLinks } from './apps.ts'
+import { AppCloser, closeWindows, listWindows } from './closer.ts'
 import { isMediaAction, MediaControl, runScript } from './media.ts'
 import { Ambient, isKind } from './ambient.ts'
 import { CoreWindow } from './coreWindow.ts'
@@ -41,6 +42,7 @@ let pending: string[] = [] // hotkey actions waiting for the page to finish boot
 let look: TrayLook = 'idle'
 const vault = openVault()
 
+const closer = new AppCloser({ list: () => listWindows(process.pid), close: closeWindows })
 const launcher = new AppLauncher({
   list: readStartApps,
   dead: async () => deadNames(await startMenuLinks(
@@ -357,6 +359,10 @@ if (!app.requestSingleInstanceLock()) {
     ipcMain.handle('haniel:open-app', async (e, name: unknown, choosing: unknown) => {
       if (!fromOurPage(e) || typeof name !== 'string') return { status: 'none' }
       return choosing === true ? launcher.choose(name) : launcher.open(name)
+    })
+    ipcMain.handle('haniel:close-app', async (e, name: unknown, choosing: unknown) => {
+      if (!fromOurPage(e) || typeof name !== 'string') return { status: 'none' }
+      return choosing === true ? closer.choose(name) : closer.close(name)
     })
     ipcMain.handle('haniel:media', async (e, action: unknown, spotify: unknown) =>
       fromOurPage(e) && isMediaAction(action) ? media.do(action, spotify === true) : { ok: false, why: 'failed' })
